@@ -22,6 +22,17 @@ from test_e2e import (  # noqa: F401  (fixture re-export)
 )
 
 
+def _replay_tool():
+    import importlib.util
+
+    path = Path(__file__).resolve().parents[3] / "benchmarks" / "selection_replay.py"
+    spec = importlib.util.spec_from_file_location("selection_replay", path)
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    return module
+
+
 def _master_hashes(output: Path) -> set[tuple[str, str]]:
     receipt = json.loads((output / "receipts" / "pixel-pipeline.json").read_text(encoding="utf-8"))
     hashes = {
@@ -322,6 +333,16 @@ def test_unattended_v2_lists_every_automatic_drop_with_codes_and_a_preview(
     assert kept["action"] == "KEEP" and kept["confidence"] == 1.0 and kept["firm"] is False
     assert any(reason["code"].startswith("SEL_KEEP_INSUFFICIENT_EVIDENCE_") for reason in kept["reasons"])
     assert decisions[off_target.name]["firm"] is True
+    # The replay tool decides the same frames from the Lights alone.
+    replay = _replay_tool().record([str(path) for path in (*synthetic_project["lights"], off_target)])
+    (replayed,) = replay["targets"]
+    assert {
+        frame["name"]: (frame["action"], frame["firm"], frame["codes"], frame["confidence"])
+        for frame in replayed["frames"]
+    } == {
+        name: (item["action"], item["firm"], [reason["code"] for reason in item["reasons"]], item["confidence"])
+        for name, item in decisions.items()
+    }
     v2 = manifest["selection"]["unattendedV2"]
     assert v2["thresholds"]["algorithm"] == "unattended-selection-v2"
     assert v2["thresholds"]["transparencyFloor"] == 0.25

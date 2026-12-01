@@ -115,6 +115,7 @@ A Light with a Bayer pattern (`RGGB`, `BGGR`, `GRBG`, `GBRG`) is processed witho
 | [`tools/validation/master_tolerance_gate.py`](../tools/validation/master_tolerance_gate.py) | Did a numerical change move pixels more than it is allowed to? |
 | [`benchmarks/trace_run.py`](../benchmarks/trace_run.py) | Where does a real run spend its time (stages, kernels, I/O, workers, GIL contention), as a Perfetto trace |
 | [`benchmarks/selection_defect_injection.py`](../benchmarks/selection_defect_injection.py), [`selection_oracle_report.py`](../benchmarks/selection_oracle_report.py) | Does the selection policy catch injected defects without penalising clean frames? |
+| [`benchmarks/selection_replay.py`](../benchmarks/selection_replay.py) | Which real Lights does a change of a screening rule or threshold flip, and does each flip move towards an observer's hand selection? |
 | [`benchmarks/native_kernels_pipeline.py`](../benchmarks/native_kernels_pipeline.py), [`e2e_stage_timings.py`](../benchmarks/e2e_stage_timings.py) | Native versus NumPy, per stage, with pixel identity checked |
 | [`scripts/build_native_runtime.py`](../scripts/build_native_runtime.py), [`attest_bundled_runtime.py`](../scripts/attest_bundled_runtime.py) | One Release build → test → install chain on every OS; proof that a bundle ships what it claims |
 | [`scripts/check_public_tree.py`](../scripts/check_public_tree.py), [`check_local_links.py`](../scripts/check_local_links.py) | Nothing private in the tree, no dead links |
