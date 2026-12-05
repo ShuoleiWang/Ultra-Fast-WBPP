@@ -20,6 +20,16 @@ The two checked-in `ultra-fast-wbpp-metal-integration-benchmark-v1` kernel repor
         --pair L ours/master_light_L_solved.fits pi/masterLight_..._FILTER-L_mono.xisf \
         --pair R ... --cross-channel --out build/eval-report
 
+## Screening replay: what a rule change flips
+
+[`selection_replay.py`](selection_replay.py) runs the automatic screening (`unattended-v2`) on Light folders alone — the measurement, the analysis against the group, the gate, the blink flags and the decision, exactly as a run's screening stage chains them, with no calibration frames and nothing integrated — and records every frame's decision with its reasons, value, weight and measurements. Two records of the same Lights, made before and after a change of a rule or a threshold, compare into the list of frames whose decision, reasons, weight or region weight map moved; that list is the evidence a screening change is accepted on. With `--labels`, a text file of the base names an observer left out, the record counts where the policy and the observer disagree and every flip is marked as moving towards or away from the observer's choice.
+
+    .venv/bin/python benchmarks/selection_replay.py record <Light folder>... --output build/<set>-before.json --labels left-out.txt
+    .venv/bin/python benchmarks/selection_replay.py record <Light folder>... --output build/<set>-after.json --labels left-out.txt
+    .venv/bin/python benchmarks/selection_replay.py compare build/<set>-before.json build/<set>-after.json
+
+Records hold base names, never paths, and are local evidence that is not checked in. A record equals the run: on a two-panel mosaic of 52 Lights its decisions, reason codes, values and weights are those of the engine run's `qc/selection.json` for every frame, in 6 s on the M3 Pro with the measurement cache warm; the engine's selection E2E test asserts the same equality on synthetic Lights. The leave-block-out counterfactual, which the integration measures on pixels, is outside the replay; the suspect blocks it would measure are listed.
+
 ## Native kernel and fused-pipeline measurements (2026-09-16)
 
 The two scripts below write JSON reports that are local evidence and are not checked in; the figures here were measured on the 36 GiB, 12-core M3 Pro from an uncommitted worktree and are reproduced by rerunning the scripts on the same machine.

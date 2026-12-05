@@ -4,6 +4,11 @@ All notable changes are documented here. The format follows Keep a Changelog and
 
 ## [Unreleased]
 
+### A screening change is judged by the Lights it flips
+
+- [`benchmarks/selection_replay.py`](benchmarks/selection_replay.py) records what the automatic screening decides on Light folders alone, with no calibration frames and nothing integrated, and compares two records into the frames whose decision, reasons, weight or region weight map moved; with an observer's list of left-out frames every flip is marked as towards or away from it. Screening and masters are unchanged.
+- Real: the record of a two-panel mosaic's 52 Lights equals the engine run's `qc/selection.json` frame by frame (decision, reason codes, value, weight), in 6 s on the M3 Pro with the measurement cache warm. On the mosaic's 67 Lights with a hand selection of 52, the policy leaves out 5 of the 15 the observer left out and none the observer kept.
+
 ### A run obtains the star catalog it needs, and a mosaic's flux gate measures the mosaic as the panels
 
 - **A mosaic short of catalog stars.** A 2x2 mosaic of a crowded Milky Way field at 1200 mm (0.647″/px) with only the Tycho-2 set in the default catalog directory passed the canvas preflight on 56–66 catalog stars per panel, then failed after 168 s with `MOSAIC_REFERENCE_STARS_INSUFFICIENT` (27 matches, 30 needed), naming neither the catalog nor a remedy, while the Gaia tiles sat in another directory. The preflight now also measures each panel's solved survey Light against the catalog as the panel's run will. On a shortage it adds the Gaia tiles (`astrometry-net-5205-lite`) to the solver's catalog directory and counts again; a shortage that remains refuses the mosaic before any panel runs with `MOSAIC_CATALOG_TOO_SPARSE` and the install command. A panel's reference measurement does the same. The shortage messages name the catalog identity.
