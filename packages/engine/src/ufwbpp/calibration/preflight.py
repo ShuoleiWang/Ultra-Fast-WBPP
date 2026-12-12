@@ -17,7 +17,7 @@ from lightframeqc.cfa import is_cfa_pattern
 from lightframeqc.metadata import session_keywords_of
 
 from ..inventory import inventory_project
-from ..models import AssetRole, AssetStatus, FrameAsset
+from ..models import AssetRole, AssetStatus, FrameAsset, ProjectInventory
 from ..planning import (
     base_compatible,
     calibration_match_issues,
@@ -56,9 +56,12 @@ def load_calibration_request(path: str) -> tuple[list[str], Recipe]:
 
 
 def inspect_calibration(paths: list[str], recipe: Recipe | None = None) -> dict[str, Any]:
-    recipe = recipe or Recipe()
+    return inspect_inventory_calibration(inventory_project(paths), recipe or Recipe())
+
+
+def inspect_inventory_calibration(inventory: ProjectInventory, recipe: Recipe) -> dict[str, Any]:
+    """Use the same inventory snapshot as the project's exposure totals."""
     workflow = recipe.calibration.workflow
-    inventory = inventory_project(paths)
     issues: list[dict[str, Any]] = []
     digests: dict[str, str] = {}
 

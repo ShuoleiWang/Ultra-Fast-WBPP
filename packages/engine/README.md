@@ -91,6 +91,10 @@ is `run-project --request-json <file> --progress-json`, whose result JSON on
 stdout the desktop re-verifies before it reports success. Backend truth
 boundaries are documented in [`docs/backend-contracts.md`](docs/backend-contracts.md).
 
+## Local automation
+
+See [project automation](../../docs/automation.md) for the desktop preset, project preflight, local stdio MCP server, job lifecycle, typed tool declarations and receipt inspection.
+
 ## Hardware policy
 
 - Every Apple-silicon Mac (`arm64`/`aarch64`) targets the generic CPU profile; `doctor` reports `metalReady` only after a real native executor/device/ABI probe succeeds.

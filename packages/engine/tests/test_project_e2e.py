@@ -15,6 +15,7 @@ import pytest
 
 from mosaic_synthetic import Sky, TruthCatalog, TruthSolver, make_sky, render, true_header, truth_cards
 from receipt_audit import audit_published_digests
+from ufwbpp.automation.results import inspect_result
 from ufwbpp.mosaic.astrometry import MosaicAstrometryError, PanelStars, SipFit
 from ufwbpp.mosaic.canvas import canvas_window, celestial_wcs, frame_boundary, window_grid
 from ufwbpp.workflows.single_target import (
@@ -897,6 +898,13 @@ def test_published_layout_is_channels_previews_receipt_and_details(tmp_path: Pat
         "details/shared-calibration/receipt.json", "details/color/receipt.json", "details/mosaics/l/receipt.json",
         *(f"details/runs/DUNPAI{panel}/receipt.json" for panel in range(1, 5)),
     } <= cited
+
+    summary = inspect_result(output, verify=True)
+    assert summary["artifactsVerified"] and summary["screening"]["excluded"] == 4
+    assert len(summary["channels"]) == 16 and "frames" not in summary["screening"]
+    (output / "B.fits").unlink()
+    archived = inspect_result(output)
+    assert not archived["success"] and archived["unavailable"] == ["B.fits"]
 
 
 def test_publish_file_links_and_gives_a_private_solver_output_normal_permissions(tmp_path: Path) -> None:

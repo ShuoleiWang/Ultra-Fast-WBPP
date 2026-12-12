@@ -4,6 +4,11 @@ All notable changes are documented here. The format follows Keep a Changelog and
 
 ## [Unreleased]
 
+### Local project automation
+
+- The desktop exports a folder-scoped MCP configuration. Seven local stdio tools and a [shell workflow](docs/automation.md) cover exposure and calibration summaries, project preflight, detached execution, cancellation, receipt checks and individual previews.
+- New project receipts report admitted exposure by panel and filter. The CLI keeps its historical defaults and offers the desktop settings explicitly. Misspelled execution and solver hint fields are rejected. Argument errors now use the engine's JSON diagnostic format.
+
 ### A screening change is judged by the Lights it flips
 
 - [`benchmarks/selection_replay.py`](benchmarks/selection_replay.py) records what the automatic screening decides on Light folders alone, with no calibration frames and nothing integrated, and compares two records into the frames whose decision, reasons, weight or region weight map moved; with an observer's list of left-out frames every flip is marked as towards or away from it. Screening and masters are unchanged.

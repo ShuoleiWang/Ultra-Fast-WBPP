@@ -32,6 +32,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from .. import platform as platform_services
 from ..integrity import canonical_json, canonical_json_document
+from . import DEFAULT_CATALOG_ID
 from .base import INDEX_IDENTITY, index_artifact_name
 
 
@@ -1228,8 +1229,6 @@ def _install_selected(
 
 
 ACCEPTED_TERMS_VARIABLE = "UFWBPP_ACCEPT_PROVIDER_TERMS"
-# The Tycho-2 set a run installs when no solver catalog is configured.
-DEFAULT_CATALOG_ID = "astrometry-net-4107-4112"
 # The acceptance ID of the astrometry.net index data terms that every checked index set's manifest carries.
 INDEX_DATA_ACCEPTANCE_ID = "astrometry-net-index-data-2026-09"
 

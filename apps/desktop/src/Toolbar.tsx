@@ -1,4 +1,5 @@
 import type { Translator, UiLanguage } from "./i18n";
+import { McpSetup } from "./McpSetup";
 import { BrandMark, FilesIcon, FolderIcon, InspectorIcon } from "./icons";
 import type { useWorkflow } from "./useWorkflow";
 import { stageLabel } from "./views/common";
@@ -120,6 +121,7 @@ export function Toolbar({
         )}
       </div>
       <div className="tb-right">
+        {workflow.nativeRuntime && <McpSetup t={t} />}
         <label className="language-picker" data-tauri-drag-region="false">
           <span>{t("language")}</span>
           <select

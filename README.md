@@ -119,6 +119,10 @@ The same engine runs from the command line:
 
 `ultra-fast-wbpp doctor --json` reports the hardware, the native kernels and the solver readiness; `run-project` is the multi-target, multi-filter route the desktop uses. The headless default selection is `legacy-gate`; `{ "selection": { "policy": "unattended-v2" } }` in the recipe turns on the automatic screening the desktop uses ([automatic screening](docs/recipes/automatic-screening.md)).
 
+### Local automation
+
+Open **MCP** in the desktop toolbar to choose project folders and copy a local stdio configuration. Shell users can start with `ultra-fast-wbpp inventory --summary --preset desktop-default` and `run-project --preflight`. See [local automation](docs/automation.md) and the [operator skill](skills/ultra-fast-wbpp/SKILL.md) for background jobs, verified summaries and previews.
+
 ## Status and requirements
 
 - **Alpha, under active development.** Real-data runs are validated on one M3 Pro (macOS) and one Ryzen 7 5800H laptop (Windows 11); other machines run generic, unmeasured profiles. The register of what is and is not validated is [docs/validation-matrix.md](docs/validation-matrix.md).
