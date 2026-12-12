@@ -3,45 +3,31 @@ from __future__ import annotations
 import argparse
 from dataclasses import replace
 import json
+import math
 import os
 from pathlib import Path
 import signal
 import sys
 import tempfile
-from typing import Any, Mapping, Sequence
+from typing import TYPE_CHECKING, Any, Mapping, Sequence
 
 from . import __version__
 from . import platform as platform_services
-from .backends import StageKind
-from .calibration.preflight import inspect_calibration, load_calibration_request
-from .errors import RuntimeConfigurationError
-from .hardware import detect_hardware
-from .inventory import inventory_manifest_sha256, inventory_project
-from .native_kernels import describe_native_kernels
-from .performance_profile import select_execution_tuning
-from .planning import build_plan, default_registry, solver_backend_science_ready
-from .recipe import Recipe, RecipeError
-from .solvers.catalogs import (
-    ACCEPTED_TERMS_VARIABLE,
-    DEFAULT_CATALOG_ID,
-    CatalogError,
-    catalog_doctor,
-    catalog_list,
-    default_catalog_root,
-    install_bundled_catalog,
-    install_catalog,
-    install_command,
-    provide_catalog,
-    relocate_catalog,
-    remove_catalog_plan,
-    verify_catalog,
-)
+from .automation.contracts import TOPICS
+from .backends import BackendRegistry, StageKind
+from .errors import RuntimeConfigurationError, failure
+from .solvers import DEFAULT_CATALOG_ID
 
-# The E2E pipeline, the solver backends and the quality gate's analysis stack
-# cost about a second to import; the interface's short
-# commands (``inventory``, ``calibration-check``, ``doctor``, ``catalog``)
-# would pay it on every launch, so those modules are imported by the
-# commands that run them.
+if TYPE_CHECKING:
+    from .recipe import Recipe
+
+
+# Starting a tools server, polling a job and reading a receipt need neither
+# the scientific Python stack nor the solver executables.
+def default_registry() -> BackendRegistry:
+    from .planning import default_registry as build_registry
+
+    return build_registry()
 
 
 def _json(payload: object, *, compact: bool = False) -> str:
@@ -87,6 +73,11 @@ def _emit(payload: object, output: str | None, *, compact: bool, force: bool) ->
 
 
 def doctor_payload() -> dict[str, Any]:
+    from .hardware import detect_hardware
+    from .native_kernels import describe_native_kernels
+    from .performance_profile import select_execution_tuning
+    from .planning import solver_backend_science_ready
+
     hardware = detect_hardware()
     tuning = select_execution_tuning(hardware)
     registry = default_registry()
@@ -172,6 +163,8 @@ def doctor_payload() -> dict[str, Any]:
 
 
 def _load_recipe(path: str | None) -> dict[str, Any]:
+    from .recipe import RecipeError
+
     if path is None:
         return {}
     source = Path(path).expanduser()
@@ -185,6 +178,9 @@ def _load_recipe(path: str | None) -> dict[str, Any]:
 
 
 def _load_project_request(path: str) -> tuple[list[str], str | None, str, Recipe, dict[str, Any]]:
+    from .automation.contracts import ROLES, request_schema
+    from .recipe import Recipe
+
     try:
         source = Path(path).expanduser().resolve(strict=True)
         raw = json.loads(source.read_text(encoding="utf-8"))
@@ -192,19 +188,9 @@ def _load_project_request(path: str) -> tuple[list[str], str | None, str, Recipe
         raise RuntimeConfigurationError("PROJECT_REQUEST_INVALID", str(error)) from error
     if not isinstance(raw, Mapping):
         raise RuntimeConfigurationError("PROJECT_REQUEST_INVALID", "request JSON must be an object")
-    allowed = {
-        "schemaVersion",
-        "sources",
-        "outputDirectory",
-        "projectName",
-        "recipe",
-        "solverHints",
-        "execution",
-        "reviewSelections",
-        "selection",
-    }
-    unknown = sorted(set(raw) - allowed)
-    if unknown or raw.get("schemaVersion") != 1:
+    properties = request_schema()["properties"]
+    unknown = sorted(set(raw) - properties.keys())
+    if unknown or type(raw.get("schemaVersion")) is not int or raw["schemaVersion"] != 1:
         raise RuntimeConfigurationError(
             "PROJECT_REQUEST_INVALID",
             "request JSON has an unsupported schema or fields: " + ", ".join(unknown),
@@ -214,14 +200,14 @@ def _load_project_request(path: str) -> tuple[list[str], str | None, str, Recipe
         raise RuntimeConfigurationError("PROJECT_REQUEST_INVALID", "sources must be a non-empty array")
     paths: list[str] = []
     expected: dict[str, str] = {}
-    allowed_roles = {"LIGHT", "FLAT", "DARK", "BIAS", "MASTER_FLAT", "MASTER_DARK", "MASTER_BIAS"}
+    source_fields = properties["sources"]["items"]["properties"]
     for index, item in enumerate(sources):
-        if not isinstance(item, Mapping) or set(item) - {"sourceId", "hostPath", "expectedRole", "recursive"}:
+        if not isinstance(item, Mapping) or set(item) - source_fields.keys():
             raise RuntimeConfigurationError("PROJECT_REQUEST_INVALID", f"sources[{index}] is invalid")
         host = item.get("hostPath")
         role = item.get("expectedRole")
         recursive = item.get("recursive", True)
-        if not isinstance(host, str) or not host.strip() or role not in allowed_roles or not isinstance(recursive, bool):
+        if not isinstance(host, str) or not host.strip() or role not in ROLES or not isinstance(recursive, bool):
             raise RuntimeConfigurationError("PROJECT_REQUEST_INVALID", f"sources[{index}] has invalid fields")
         resolved = Path(host).expanduser().resolve(strict=True)
         if resolved.is_dir() and not recursive:
@@ -246,6 +232,14 @@ def _load_project_request(path: str) -> tuple[list[str], str | None, str, Recipe
     }
     if not isinstance(options["solverHints"], Mapping) or not isinstance(options["execution"], Mapping):
         raise RuntimeConfigurationError("PROJECT_REQUEST_INVALID", "solverHints/execution must be objects")
+    for section in ("solverHints", "execution"):
+        for key, value in options[section].items():
+            if key not in properties[section]["properties"]:
+                raise RuntimeConfigurationError("PROJECT_REQUEST_INVALID", f"unknown field {section}.{key}")
+            if value is not None and (
+                isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value)
+            ):
+                raise RuntimeConfigurationError("PROJECT_REQUEST_INVALID", f"{section}.{key} must be a finite number")
     selections = options["reviewSelections"]
     if not isinstance(selections, list) or any(
         not isinstance(item, Mapping)
@@ -350,10 +344,24 @@ def _verify_expected_source_roles(inventory: Any, expected: Mapping[str, str]) -
             )
 
 
+def _input_recipe(args: argparse.Namespace) -> Recipe:
+    from .recipe import Recipe, RecipeError
+
+    if getattr(args, "preset", None):
+        from .automation.contracts import DESKTOP
+
+        if args.recipe:
+            raise RecipeError("choose either --preset or --recipe")
+        return Recipe.from_dict(DESKTOP)
+    return Recipe.from_dict(_load_recipe(args.recipe))
+
+
 def _recipe_from_args(args: argparse.Namespace) -> Recipe:
+    from .recipe import Recipe
+
     # Validate the file before merging CLI overrides so malformed nested values
     # become stable RecipeError diagnostics instead of raw dict-conversion errors.
-    value = Recipe.from_dict(_load_recipe(args.recipe)).serializable()
+    value = _input_recipe(args).serializable()
     solver = dict(value.get("solver", {}))
     drizzle = dict(value.get("drizzle", {}))
     if getattr(args, "solver_backend", None) is not None:
@@ -390,8 +398,13 @@ def _recipe_from_args(args: argparse.Namespace) -> Recipe:
     return Recipe.from_dict(value)
 
 
+class _Parser(argparse.ArgumentParser):
+    def error(self, message: str) -> None:
+        raise RuntimeConfigurationError("INVALID_ARGUMENTS", message)
+
+
 def _build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
+    parser = _Parser(
         prog="ultra-fast-wbpp",
         description="Inspect and process Ultra-Fast WBPP projects without mutating source frames.",
     )
@@ -408,6 +421,10 @@ def _build_parser() -> argparse.ArgumentParser:
     inventory.add_argument("--name", help="project display name")
     inventory.add_argument("--output", help="write JSON to a new file")
     inventory.add_argument("--compact", action="store_true")
+    inventory.add_argument("--summary", action="store_true", help="group exposures and calibration matches")
+    inventory.add_argument("--scope-root", type=Path, action="append", help=argparse.SUPPRESS)
+    inventory.add_argument("--preset", choices=("desktop-default",), help="calibration settings for --summary")
+    inventory.add_argument("--recipe", help="recipe for --summary")
     inventory.add_argument("--force", action="store_true", help="replace --output")
 
     quality = subparsers.add_parser(
@@ -512,6 +529,13 @@ def _build_parser() -> argparse.ArgumentParser:
     run_project.add_argument("--output", help="new output directory (required without --request-json)")
     run_project.add_argument("--name", help="project display name")
     run_project.add_argument("--recipe", help="Python recipe JSON file")
+    run_project.add_argument("--preset", choices=("desktop-default",), help="mono-standard calibration and unattended-v2")
+    run_project.add_argument("--scope-root", type=Path, action="append", help=argparse.SUPPRESS)
+    mode = run_project.add_mutually_exclusive_group()
+    mode.add_argument("--preflight", action="store_true", help="validate this exact project without starting a run")
+    mode.add_argument("--detach", action="store_true", help="return a jobId for status and cancel")
+    run_project.add_argument("--job-key", help="reuse this submission on a retry with identical arguments")
+    run_project.add_argument("--owned-job", help=argparse.SUPPRESS)
     run_project.add_argument("--mode", choices=("ordinary", "drizzle"))
     run_project.add_argument("--solver-chain")
     run_project.add_argument("--workers", type=int)
@@ -533,6 +557,21 @@ def _build_parser() -> argparse.ArgumentParser:
         dest="accepted_terms_id",
         help="accept the catalog provider's versioned terms for this run, so a catalog it needs may be downloaded",
     )
+
+    for action, help_text in (("status", "show the status of a detached project"), ("cancel", "cancel a detached project")):
+        job = subparsers.add_parser(action, help=help_text)
+        job.add_argument("job_id")
+    inspect = subparsers.add_parser("inspect", help="summarize a project or .unsolved receipt")
+    inspect.add_argument("directory", type=Path)
+    inspect.add_argument("--verify", action="store_true", help="also hash all final artifacts")
+    inspect.add_argument("--offset", type=int, help="include up to 20 screening records starting here")
+    preview = subparsers.add_parser("preview", help="return one bounded JPEG as base64 JSON")
+    preview.add_argument("directory", type=Path)
+    preview.add_argument("relative_path")
+    schema = subparsers.add_parser("schema", help="discover the project input shapes and tool definitions")
+    schema.add_argument("topic", choices=TOPICS)
+    mcp = subparsers.add_parser("mcp", help="serve local tools over stdio")
+    mcp.add_argument("--root", action="append", required=True, type=Path, help="allowed project folder (repeatable)")
 
     catalog = subparsers.add_parser(
         "catalog",
@@ -612,6 +651,11 @@ def _prepare_catalog(args: argparse.Namespace) -> None:
     set on first use.  A failure leaves the solver unconfigured, which
     ``doctor`` and the run's readiness gate report; it never stops the command.
     """
+
+    from .solvers.catalogs import (
+        CatalogError, default_catalog_root, install_bundled_catalog,
+        install_command, provide_catalog, relocate_catalog,
+    )
 
     if args.command == "catalog":
         if args.catalog_command not in {"list", "doctor", "verify", "install"}:
@@ -717,14 +761,58 @@ def main(argv: Sequence[str] | None = None) -> int:
     platform_services.reconfigure_utf8_stdio()
     # A Finder-launched application hands its engine a limit of 256 open files.
     platform_services.raise_open_file_limit()
+    arguments = list(sys.argv[1:] if argv is None else argv)
+    if arguments[:1] == ["_supervise"]:
+        from .automation.jobs import supervise
+
+        return supervise(arguments[1], arguments[2:])
     parser = _build_parser()
-    args = parser.parse_args(argv)
-    if args.command in {"run", "run-project"}:
-        _stop_solvers_on_termination()
-        if args.accepted_terms_id:
-            os.environ[ACCEPTED_TERMS_VARIABLE] = args.accepted_terms_id
-    _prepare_catalog(args)
     try:
+        args = parser.parse_args(arguments)
+        if args.command == "mcp":
+            from .automation.mcp import serve
+
+            return serve(args.root)
+        if args.command == "schema":
+            from .automation.contracts import describe
+
+            sys.stdout.write(_json(describe(args.topic), compact=True) + "\n")
+            return 0
+        if args.command in {"inspect", "preview"}:
+            from .automation.results import inspect_result, preview
+
+            if args.command == "inspect":
+                if args.offset is not None and args.offset < 0:
+                    raise RuntimeConfigurationError("INVALID_ARGUMENTS", "offset must be non-negative")
+                payload = inspect_result(args.directory, verify=args.verify, offset=args.offset)
+            else:
+                payload = preview(args.directory, args.relative_path)
+            sys.stdout.write(_json(payload, compact=True) + "\n")
+            return 0
+        if args.command in {"status", "cancel"}:
+            from .automation.jobs import status
+
+            sys.stdout.write(_json(status(args.job_id, cancel=args.command == "cancel"), compact=True) + "\n")
+            return 0
+        if args.command == "run-project":
+            if args.request_json and (args.inputs or args.output or args.recipe or args.selection or args.preset):
+                raise RuntimeConfigurationError("PROJECT_REQUEST_AMBIGUOUS", "supply the project in --request-json or use positional inputs")
+            if not args.request_json and not (args.inputs and args.output):
+                raise RuntimeConfigurationError("PROJECT_REQUEST_INVALID", "supply --request-json or inputs and --output")
+            if args.detach:
+                from .automation.jobs import start
+
+                arguments.remove("--detach")
+                sys.stdout.write(_json(start(arguments[1:], key=args.job_key), compact=True) + "\n")
+                return 0
+        if args.command in {"doctor", "run", "run-project", "catalog"} and not getattr(args, "preflight", False):
+            if args.command in {"run", "run-project"}:
+                _stop_solvers_on_termination()
+                if args.accepted_terms_id:
+                    from .solvers.catalogs import ACCEPTED_TERMS_VARIABLE
+
+                    os.environ[ACCEPTED_TERMS_VARIABLE] = args.accepted_terms_id
+            _prepare_catalog(args)
         if args.command == "doctor":
             payload = doctor_payload()
             if args.json:
@@ -744,10 +832,20 @@ def main(argv: Sequence[str] | None = None) -> int:
                     f"{status['message']}\n"
                 )
             return 0
+        if args.command in {"inventory", "plan", "run", "run-project"}:
+            from .inventory import inventory_manifest_sha256, inventory_project
+
         if args.command == "inventory":
-            inventory = inventory_project(args.inputs, name=args.name)
-            payload = inventory.serializable()
-            payload["inputManifestSha256"] = inventory_manifest_sha256(inventory)
+            if (args.recipe or args.preset) and not args.summary:
+                parser.error("inventory requires --summary with --recipe or --preset")
+            inventory = inventory_project(args.inputs, name=args.name, allowed_roots=args.scope_root)
+            if args.summary:
+                from .automation.summaries import inventory_summary
+
+                payload = inventory_summary(inventory, _input_recipe(args))
+            else:
+                payload = inventory.serializable()
+                payload["inputManifestSha256"] = inventory_manifest_sha256(inventory)
             _emit(
                 payload,
                 args.output,
@@ -756,6 +854,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
             return 0
         if args.command == "calibration-check":
+            from .calibration.preflight import inspect_calibration, load_calibration_request
+
             paths, recipe = load_calibration_request(args.request_json)
             payload = inspect_calibration(paths, recipe)
             sys.stdout.write(_json(payload, compact=args.compact) + "\n")
@@ -786,6 +886,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             sys.stdout.write(_json(manifest, compact=args.compact) + "\n")
             return 0
         if args.command == "plan":
+            from .planning import build_plan
+
             inventory = inventory_project(args.inputs, name=args.name)
             recipe = _recipe_from_args(args)
             plan = build_plan(inventory, recipe)
@@ -849,15 +951,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "run-project":
             from .workflows.contracts import ProgressEvent
             from .workflows.project import run_project_e2e
-            from .runtime import RuntimeConfigurationError, prepare_project_execution
+            from .runtime import prepare_project_execution
 
             review_selections: Sequence[Mapping[str, str]] = ()
             if args.request_json:
-                if args.inputs or args.output or args.recipe or args.selection:
-                    raise RuntimeConfigurationError(
-                        "PROJECT_REQUEST_AMBIGUOUS",
-                        "--request-json cannot be mixed with positional inputs, --output, --recipe or --selection",
-                    )
                 inputs, name, output, recipe, options = _load_project_request(args.request_json)
                 inventory = inventory_project(inputs, name=name)
                 _verify_expected_source_roles(inventory, options["expectedRoles"])
@@ -875,12 +972,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     "explicit_selection": options["selection"],
                 }
             else:
-                if not args.inputs or not args.output:
-                    raise RuntimeConfigurationError(
-                        "PROJECT_REQUEST_INVALID",
-                        "run-project requires positional inputs and --output, or --request-json",
-                    )
-                inventory = inventory_project(args.inputs, name=args.name)
+                inventory = inventory_project(args.inputs, name=args.name, allowed_roots=args.scope_root)
                 recipe = _recipe_from_args(args)
                 output = args.output
                 kwargs = {
@@ -892,7 +984,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     "solver_chain": args.solver_chain,
                     "explicit_selection": _load_selection_file(args.selection),
                 }
-            _, request, solvers = prepare_project_execution(
+            plan, request, solvers = prepare_project_execution(
                 inventory, recipe, output, **kwargs
             )
             if review_selections:
@@ -903,6 +995,12 @@ def main(argv: Sequence[str] | None = None) -> int:
                     review_selections=tuple(dict(selection) for selection in review_selections),
                 )
 
+            if args.preflight:
+                from .automation.summaries import preflight_summary
+
+                sys.stdout.write(_json(preflight_summary(plan, request, solvers), compact=True) + "\n")
+                return 0
+
             def project_progress(event: ProgressEvent) -> None:
                 if args.progress_json:
                     sys.stderr.write(
@@ -911,15 +1009,23 @@ def main(argv: Sequence[str] | None = None) -> int:
                     )
                     sys.stderr.flush()
 
+            def record_stage(path: Path) -> None:
+                from .automation.jobs import record_staging
+
+                record_staging(args.owned_job, path)
+
             with platform_services.current().keep_awake():
                 result = run_project_e2e(
                     request,
                     solver_backends=solvers,
                     progress=project_progress if args.progress_json else None,
+                    staging_created=record_stage if args.owned_job else None,
                 )
             sys.stdout.write(_json(result.serializable()) + "\n")
             return 0 if result.success else 3
         if args.command == "catalog":
+            from .solvers.catalogs import catalog_doctor, catalog_list, install_catalog, remove_catalog_plan, verify_catalog
+
             if args.catalog_command == "list":
                 payload = catalog_list(
                     catalog_root=args.catalog_dir,
@@ -996,25 +1102,15 @@ def main(argv: Sequence[str] | None = None) -> int:
                 return 0
 
     except Exception as error:
-        # Every engine boundary error (inventory, recipe, runtime, E2E,
-        # project, calibration, catalog and preflight errors) carries a stable
-        # ``code``; matching on it keeps their modules out of this module's
-        # import path.  Anything else is a defect and keeps its traceback.
-        if isinstance(error, FileExistsError):
-            code = "OUTPUT_EXISTS"
-        elif isinstance(getattr(error, "code", None), str) and getattr(error, "code"):
-            code = error.code
-        elif isinstance(error, OSError):
-            code = "IO_ERROR"
-        else:
-            raise
-        # One line: a caller that reads the diagnostic stream line by line
-        # recovers the code and the message from it.
-        sys.stderr.write(
-            _json({"ok": False, "error": {"code": code, "message": str(error)}}, compact=True)
-            + "\n"
-        )
-        return 2
+        # Keep an unexpected failure's traceback inside one JSON diagnostic.
+        payload = failure(error)
+        internal = payload["error"]["code"] == "INTERNAL_ERROR"
+        if internal:
+            import traceback
+
+            payload["error"]["traceback"] = traceback.format_exc(limit=8)
+        sys.stderr.write(_json(payload, compact=True) + "\n")
+        return 1 if internal else 2
     parser.error("unknown command")
     return 2
 

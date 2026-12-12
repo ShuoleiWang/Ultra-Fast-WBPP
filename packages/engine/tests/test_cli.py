@@ -60,6 +60,28 @@ def test_cli_inventory_and_plan(
     assert plan["claims"]["pixelExecutionImplemented"] is True
 
 
+def test_summary_and_project_preflight(nina_project: Path, tmp_path: Path, capsys) -> None:
+    inputs = [str(nina_project / role) for role in ("LIGHT", "FLAT", "DARK", "BIAS")]
+    assert main(["inventory", "--summary", "--preset", "desktop-default", *inputs]) == 0
+    summary = json.loads(capsys.readouterr().out)
+    (group,) = summary["groups"]
+    assert (group["filter"], group["lights"], group["totalSeconds"]) == ("R", 1, 120)
+    assert group["matches"]["FLAT"]["raw"] == 1
+    assert "assets" not in summary
+
+    output = tmp_path / "new" / "project"
+    request = tmp_path / "request.json"
+    request.write_text(json.dumps({
+        "schemaVersion": 1, "outputDirectory": str(output),
+        "sources": [{"hostPath": path, "expectedRole": Path(path).name} for path in inputs],
+        "execution": {"workres": 2},
+    }))
+    assert main(["run-project", "--preflight", "--request-json", str(request)]) == 2
+    diagnostic = json.loads(capsys.readouterr().err)["error"]
+    assert diagnostic["code"] == "PROJECT_REQUEST_INVALID"
+    assert "execution.workres" in diagnostic["message"]
+    assert not output.parent.exists()
+
 
 def test_metal_readiness_needs_apple_silicon_and_a_real_executor(monkeypatch) -> None:
     import ufwbpp.stacking.metal_integration as metal

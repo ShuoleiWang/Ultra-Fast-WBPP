@@ -365,6 +365,7 @@ def inventory_project(
     inputs: str | os.PathLike[str] | Iterable[str | os.PathLike[str]],
     *,
     name: str | None = None,
+    allowed_roots: list[Path] | None = None,
 ) -> ProjectInventory:
     """Recursively inventory NINA FITS/XISF assets using header-only probes.
 
@@ -380,6 +381,10 @@ def inventory_project(
     except FrameReadError as error:
         raise InventoryBuildError(error.code, str(error)) from error
 
+    # Discovery follows file symlinks. Check their resolved targets before
+    # the first header read when a local tools server has scoped this import.
+    if allowed_roots and any(not any(p.is_relative_to(root) for root in allowed_roots) for p in paths):
+        raise InventoryBuildError("PATH_OUTSIDE_ROOT", "frame is outside the configured project folders")
     assets: list[FrameAsset] = []
     issues: list[InventoryIssue] = []
     processed_lights: list[tuple[str, tuple[str, ...]]] = []

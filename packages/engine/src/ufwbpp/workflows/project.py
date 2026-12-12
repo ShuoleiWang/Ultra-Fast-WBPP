@@ -91,6 +91,7 @@ from .single_target import (
     E2EState,
     ProgressCallback,
     ProgressStage,
+    _validate_request as _validate_target_request,
     run_e2e_stages,
 )
 from .solve import (
@@ -810,7 +811,7 @@ def _validate_request(request: ProjectE2ERequest) -> tuple[Path, Path, ProjectLa
     return output, evidence, layout
 
 
-def _all_sources(request: E2ERequest) -> tuple[Any, ...]:
+def _source_paths(request: E2ERequest) -> list[tuple[str, Path]]:
     grouped = (
         ("LIGHT", request.light_files),
         ("FLAT", request.flat_files),
@@ -829,7 +830,7 @@ def _all_sources(request: E2ERequest) -> tuple[Any, ...]:
                 raise ProjectE2EError("INPUT_ROLE_OVERLAP", "one source appears more than once", path=str(path))
             seen.add(key)
             flattened.append((role, path))
-    return tuple(_capture_sources(flattened, workers=max(1, int(request.workers))))
+    return flattened
 
 
 def _build_shared_calibration(
@@ -1603,24 +1604,43 @@ class _ColorOutputs(NamedTuple):
     color_paths: dict[str, Path]
 
 
+def preflight_project(request: ProjectE2ERequest, solver_backends: Sequence[SolverBackend]) -> tuple[Path, ProjectLayout]:
+    """Check a CLI project without running the default panel executor."""
+    output, _, layout, *_ = _check_project_request(request, solver_backends, capture_sources=False)
+    # In a run the panel executor validates its own request. The preflight
+    # stops before that point and checks the default executor's options here.
+    _validate_target_request(request.e2e_request)
+    if layout.is_mosaic and request.e2e_request.pipeline_parameters.proper_coaddition.enabled:
+        raise ProjectE2EError("MOSAIC_PROPER_COADDITION_UNSUPPORTED", "proper coaddition needs a single target")
+    return output, layout
+
+
 def _check_project_request(
     request: ProjectE2ERequest,
     solver_backends: Sequence[SolverBackend],
+    *,
+    capture_sources: bool = True,
 ) -> tuple[Path, Path, ProjectLayout, tuple[Any, ...], Any, dict[str, Any]]:
-    """Refuse a request that cannot run before anything is created."""
+    """Validate before creating output. Only execution captures every source.
+
+    A preflight needs full Light digests only to bind manual decisions.
+    """
 
     output, evidence, layout = _validate_request(request)
     if not solver_backends:
         raise ProjectE2EError("SOLVER_CHAIN_EMPTY", "at least one final-solve backend is required")
 
-    output.parent.mkdir(parents=True, exist_ok=True)
-    sources = _all_sources(request.e2e_request)
-    if any(Path(item.path) == output or output in Path(item.path).parents for item in sources):
+    paths = _source_paths(request.e2e_request)
+    if any(path == output or output in path.parents for _, path in paths):
         raise ProjectE2EError("OUTPUT_ALIASES_SOURCE", "output cannot contain or alias a source")
+    sources = _capture_sources(paths, workers=request.e2e_request.workers) if capture_sources else ()
+    digests = {item.path: item.sha256 for item in sources}
+    if not capture_sources and (request.review_selections or request.e2e_request.explicit_selection is not None):
+        digests = {str(path): sha256_digest(path) for role, path in paths if role == "LIGHT"}
     # Every REVIEW selection must name a Light of exactly one target run; a
     # stale digest from another data set is refused before any work starts.
     run_digests = {
-        group.target_key: {sha256_digest(Path(path).resolve(strict=True)) for path in group.light_files}
+        group.target_key: {digests[path] for path in group.light_files} if digests else set()
         for group, _panels in layout.target_runs
     }
     unmatched = sorted(
@@ -1710,6 +1730,7 @@ def _run_target_panels(run: _ProjectRun, shared: _SharedMasters, explicit_select
     panel_quality_by_path: dict[str, dict[str, Any]] = {}
     runs_root = details / RUNS_DIRECTORY
     runs_root.mkdir()
+    exposure = {asset.path: asset.exposure_seconds for asset in request.inventory.assets}
     # Panel runs paused for the joint placement, and what each measured.
     paused: list[tuple[int, SciencePanel, tuple[SciencePanel, ...], PanelStages]] = []
     measured: dict[str, PanelStars] = {}
@@ -1744,6 +1765,18 @@ def _run_target_panels(run: _ProjectRun, shared: _SharedMasters, explicit_select
             "receipt": Path(sub_result.receipt_path).relative_to(staging).as_posix(),
         }
         records["subruns"].append(record)
+        if sub_result.success:
+            # The share-safe receipt no longer has host paths. Bind exposure
+            # to the admitted Lights while their identities are still available.
+            admitted = set(sub_result.passed_light_paths)
+            record["admission"] = []
+            for panel in panels:
+                times = [exposure[path] for path in panel.light_files if path in admitted]
+                record["admission"].append({
+                    "target": group.target, "filter": panel.filter_name,
+                    "admitted": len(times), "excluded": len(panel.light_files) - len(times),
+                    "admittedSeconds": sum(times) if times and None not in times else None,
+                })
         try:
             record["screening"] = _screening_record(Path(sub_result.receipt_path), staging, group.target)
         except (OSError, ValueError, json.JSONDecodeError):
@@ -2531,6 +2564,7 @@ def run_project_e2e(
     *,
     solver_backends: Sequence[SolverBackend],
     progress: ProgressCallback | None = None,
+    staging_created: Callable[[Path], None] | None = None,
     reproject_provider: ReprojectProvider | None = None,
     panel_runner: PanelRunner = run_e2e_stages,
     color_builder: ColorBuilder = build_color_product,
@@ -2566,7 +2600,10 @@ def run_project_e2e(
             ),
         )
     output, evidence, layout, sources, explicit_selection, run_digests = _check_project_request(request, solver_backends)
+    output.parent.mkdir(parents=True, exist_ok=True)
     staging = Path(tempfile.mkdtemp(prefix=f".{output.name}.", suffix=PROJECT_STAGING_SUFFIX, dir=output.parent))
+    if staging_created is not None:
+        staging_created(staging)
     # The published directory holds only the final channels, ``previews`` and
     # ``receipt.json`` at its top level; every intermediate stage lives under
     # ``details`` so the result reads at a glance.
@@ -2685,6 +2722,7 @@ __all__ = [
     "ProjectLayout",
     "SciencePanel",
     "classify_project_layout",
+    "preflight_project",
     "project_requires_orchestration",
     "run_project_e2e",
 ]

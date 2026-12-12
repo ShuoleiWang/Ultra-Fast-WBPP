@@ -95,6 +95,15 @@ async fn cancel_project(
 }
 
 #[tauri::command]
+async fn mcp_engine_path(app: AppHandle) -> Result<std::path::PathBuf, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        sidecar::discover_engine(&app).map(|engine| platform::plain_path(&engine.path))
+    })
+    .await
+    .map_err(|error| format!("engine discovery failed: {error}"))?
+}
+
+#[tauri::command]
 async fn get_capabilities(app: AppHandle) -> Result<sidecar::RuntimeCapabilities, String> {
     tauri::async_runtime::spawn_blocking(move || sidecar::get_capabilities(&app))
         .await
@@ -192,6 +201,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
             get_capabilities,
+            mcp_engine_path,
             catalog_list,
             catalog_doctor,
             solver_doctor,

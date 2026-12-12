@@ -198,6 +198,17 @@ const tauriBridge: DesktopBridge = {
 
 export const desktopBridge: DesktopBridge = hasTauriRuntime() ? tauriBridge : mockBridge;
 
+export async function localMcpConfig(): Promise<string | undefined> {
+  const { open } = await import("@tauri-apps/plugin-dialog");
+  const roots = normalizeSelection(
+    await open({ multiple: true, directory: true, title: translateCurrent("mcpFolders") }),
+  );
+  if (!roots.length) return;
+  const command = await invoke<string>("mcp_engine_path");
+  const args = ["mcp", ...roots.flatMap((root) => ["--root", root])];
+  return JSON.stringify({ mcpServers: { ufwbpp: { command, args } } }, null, 2);
+}
+
 export async function listenForDesktopDrops(onPaths: (paths: string[]) => void): Promise<() => void> {
   if (!hasTauriRuntime()) return () => undefined;
   // Only the drop itself is needed. `onDragDropEvent` would also subscribe to

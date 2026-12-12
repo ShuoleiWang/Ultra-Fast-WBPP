@@ -119,6 +119,10 @@ Windows 的构建见 [docs/windows.md](windows.md)（英文）。
 
 `ultra-fast-wbpp doctor --json` 报告硬件、原生内核和解算器就绪状态；`run-project` 是桌面端使用的多目标、多滤镜路径。命令行默认的筛片策略是 `legacy-gate`；在配方里写 `{ "selection": { "policy": "unattended-v2" } }` 即可用上桌面端的自动筛片（[自动筛片](recipes/automatic-screening.md)，英文）。
 
+### 本地自动化
+
+在桌面工具栏打开 **MCP**，选择允许访问的项目文件夹，复制本地 stdio 配置。有终端的助手可先用 `ultra-fast-wbpp inventory --summary --preset desktop-default` 汇总素材，再用 `run-project --preflight` 预检。后台任务、结果复核和预览的用法见[本地自动化指南](automation.md)和[操作 Skill](../skills/ultra-fast-wbpp/SKILL.md)。
+
 ## 状态与要求
 
 - **积极开发中的 alpha。** 真实数据流程在一台 M3 Pro（macOS）和一台 Ryzen 7 5800H 笔记本（Windows 11）上验证过；其他机器运行未经测量的通用配置。已验证与未验证事项的清单见 [validation-matrix.md](validation-matrix.md)（英文）。

@@ -249,6 +249,42 @@ ol {
 .tb-right {
   justify-content: flex-end;
 }
+.mcp-setup {
+  width: min(460px, 90vw);
+  padding: 22px;
+  color: var(--label);
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: 14px;
+  box-shadow: 0 16px 48px var(--shadow-2);
+}
+.mcp-setup::backdrop {
+  background: rgba(0, 0, 0, 0.24);
+}
+.mcp-setup h2 {
+  margin: 0;
+  font-size: 16px;
+}
+.mcp-setup p {
+  color: var(--secondary);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.mcp-setup textarea {
+  display: block;
+  width: 100%;
+  margin-top: 12px;
+  padding: 10px;
+  border: 1px solid var(--separator);
+  border-radius: 7px;
+  background: var(--field);
+  font: 12px/1.5 monospace;
+}
+.mcp-setup form {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
 .tb-center {
   min-width: 0;
   text-align: center;
