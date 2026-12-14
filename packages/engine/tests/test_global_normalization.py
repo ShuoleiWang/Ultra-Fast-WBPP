@@ -372,9 +372,17 @@ def test_insufficient_global_samples_do_not_use_grid_rejection_fallback(
 
 
 def _sky_response_group(
-    tmp_path: Path, *, sky_levels: tuple[float, ...], response_depth: float = 0.03
+    tmp_path: Path,
+    *,
+    sky_levels: tuple[float, ...],
+    response_depth: float = 0.03,
+    transparencies: tuple[float, ...] | None = None,
+    halo: float | None = None,
 ) -> tuple[list[Path], np.ndarray, np.ndarray]:
-    """Frames sharing an object and a sky-proportional edge roll-off."""
+    """Frames sharing an object and a sky-proportional edge roll-off; the
+    object's light reaches each frame through its transparency.  The object
+    is a compact galaxy, or with ``halo`` the wide wings of a bright star of
+    that central brightness."""
 
     shape = (1024, 640)
     y, x = np.indices(shape, dtype=np.float64)
@@ -382,7 +390,11 @@ def _sky_response_group(
     # left-right slope, both proportional to the sky.
     response = -response_depth * np.clip((y - 0.88 * shape[0]) / (0.12 * shape[0]), 0.0, 1.0)
     response += 0.004 * (x / (shape[1] - 1) - 0.5)
-    galaxy = 120.0 * np.exp(-((x - 300.0) ** 2 + (y - 400.0) ** 2) / (2.0 * 45.0**2))
+    squared_radius = (x - 300.0) ** 2 + (y - 400.0) ** 2
+    if halo is None:
+        galaxy = 120.0 * np.exp(-squared_radius / (2.0 * 45.0**2))
+    else:
+        galaxy = halo / (1.0 + squared_radius / 60.0**2)
     rng = np.random.default_rng(7)
     stars = np.zeros(shape)
     for _ in range(120):
@@ -390,8 +402,9 @@ def _sky_response_group(
         stars += rng.uniform(300, 4000) * np.exp(-((x - sx) ** 2 + (y - sy) ** 2) / (2 * 1.4**2))
     paths = []
     for index, sky in enumerate(sky_levels):
-        frame = (sky * (1.0 + response) + galaxy + stars + rng.normal(0.0, 4.0, shape)).astype(np.float32)
-        paths.append(_write(tmp_path / f"frame-{index}.fits", frame))
+        transparency = 1.0 if transparencies is None else transparencies[index]
+        frame = sky * (1.0 + response) + transparency * (galaxy + stars) + rng.normal(0.0, 4.0, shape)
+        paths.append(_write(tmp_path / f"frame-{index}.fits", frame.astype(np.float32)))
     return paths, response, galaxy
 
 
@@ -457,6 +470,114 @@ def test_sky_proportional_response_is_removed_from_every_frame(tmp_path: Path) -
     plain_peak = plain[400, 300] - np.median(plain[350:370, 300:320])
     corrected_peak = corrected[400, 300] - np.median(corrected[350:370, 300:320])
     assert corrected_peak == pytest.approx(plain_peak, rel=0.05, abs=3.0)
+
+
+def test_sky_response_leaves_an_object_alone_when_transparency_follows_the_sky(tmp_path: Path) -> None:
+    # A night as it is observed: the sky brightens while the transparency
+    # falls.  A bright star's wings then fade in every tile they reach as the
+    # sky rises, which a regression in the frames' own units reads as a
+    # response dip and returns to the master as light round the star.
+    skies = (720.0, 680.0, 640.0, 590.0, 540.0, 490.0, 440.0, 390.0, 350.0, 320.0)
+    transparencies = (0.55, 0.60, 0.64, 0.70, 0.76, 0.81, 0.87, 0.92, 0.97, 1.0)
+    paths, response, _halo = _sky_response_group(
+        tmp_path, sky_levels=skies, transparencies=transparencies, halo=30.0
+    )
+    reference_index = len(skies) - 1
+    hints = [
+        StellarScaleHint(
+            str(path),
+            str(paths[reference_index]),
+            "L",
+            f"{index:064x}",
+            f"{reference_index:064x}",
+            1.0 / transparency,
+            "REFERENCE_IDENTITY" if index == reference_index else "STELLAR_SCALE_ACCEPTED",
+            {},
+        )
+        for index, (path, transparency) in enumerate(zip(paths, transparencies, strict=True))
+    ]
+    parameters = GlobalNormalizationParameters(offset_tile_size_pixels=64, offset_smoothing_sigma_nodes=3.0)
+
+    result = fit_registered_group_global_normalization(
+        paths, reference_index=reference_index, parameters=parameters, stellar_scale_hints=hints, workers=2
+    )
+
+    evidence = result.receipt["skyResponse"]
+    assert evidence["status"] == "APPLIED", evidence
+    assert evidence["regressionUnits"] == "stellar-scale"
+    assert evidence["skyLevels"] == pytest.approx(skies, rel=0.02)
+    rows = evidence["rowMedianFractions"]
+    assert rows[-1] < rows[len(rows) // 2] - 0.008  # the roll-off is still found
+
+    shape = (1024, 640)
+    corrected = np.zeros(shape)
+    for path, coefficient in zip(paths, result.coefficients, strict=True):
+        out = tmp_path / f"{path.stem}-normalized.fits"
+        write_expression(
+            FrameExpression(
+                str(path),
+                scale=coefficient.scale,
+                offset=coefficient.offset,
+                offset_grid=coefficient.offset_grid,
+                offset_grid_x=coefficient.offset_grid_x,
+                offset_grid_y=coefficient.offset_grid_y,
+            ),
+            out,
+            max_memory_bytes=4 * 1024 * 1024,
+        )
+        with fits.open(out, memmap=False) as hdul:
+            corrected += np.asarray(hdul[0].data, dtype=np.float64)
+    corrected /= len(paths)
+    # The wings in two rings round the star against the sky far from it
+    # (above the roll-off): the master holds what the reference frame holds
+    # there once its own sky term is taken off, 5.2 and 2.0.  Regressed in the
+    # frames' own units the master holds 2.7 and 1.2 more.
+    with fits.open(paths[reference_index], memmap=False) as hdul:
+        scene = np.asarray(hdul[0].data, dtype=np.float64) - skies[reference_index] * (1.0 + response)
+    y, x = np.indices(shape, dtype=np.float64)
+    radius = np.hypot(x - 300.0, y - 400.0)
+    far = (radius >= 330) & (radius < 400) & (y < 0.8 * shape[0])
+    for inner, outer in ((90, 150), (150, 220)):
+        ring = (radius >= inner) & (radius < outer)
+        wings = float(np.median(corrected[ring]) - np.median(corrected[far]))
+        truth = float(np.median(scene[ring]) - np.median(scene[far]))
+        assert wings == pytest.approx(truth, abs=0.6), (inner, outer)
+
+
+def test_sky_response_is_regressed_on_the_stellar_scale() -> None:
+    from ufwbpp.stacking.normalization import _fit_sky_response, _grid_coordinates
+
+    class _Frame:
+        shape = (17 * 64, 25 * 64)
+
+    parameters = GlobalNormalizationParameters(offset_tile_size_pixels=64)
+    x_nodes = _grid_coordinates(_Frame.shape[1], 64)
+    y_nodes = _grid_coordinates(_Frame.shape[0], 64)
+    y, x = np.indices((17, 25), dtype=np.float64)
+    response = np.where(y >= 15, -0.02, 0.0)  # fixed on the sensor, follows the sky
+    halo = 9.0 * np.exp(-((x - 8.0) ** 2 + (y - 6.0) ** 2) / (2.0 * 2.0**2))  # fixed on the sky, follows the transparency
+    skies = np.linspace(300.0, 560.0, 12)
+    transparencies = np.linspace(1.0, 0.6, 12)
+    rng = np.random.default_rng(3)
+    levels = np.stack(
+        [sky * (1.0 + response) + transparency * halo + rng.normal(0.0, 0.05, halo.shape)
+         for sky, transparency in zip(skies, transparencies, strict=True)]
+    )
+    precomputed = (levels, np.median(levels.reshape(len(skies), -1), axis=1), x_nodes, y_nodes)
+    frames = [_Frame()] * len(skies)
+
+    own_units = _fit_sky_response(frames, parameters, 1, precomputed=precomputed)
+    stellar = _fit_sky_response(frames, parameters, 1, precomputed=precomputed, scales=list(1.0 / transparencies))
+
+    assert own_units.applied and stellar.applied
+    # In the frames' own units the halo is read as a response dip of about
+    # halo * d(transparency)/d(sky) = 9 * (-0.4 / 260) = -1.4 % of the sky.
+    assert own_units.grid[6, 8] < -0.008
+    assert abs(stellar.grid[6, 8]) < 0.001
+    assert float(np.median(stellar.grid[-1])) == pytest.approx(-0.02, abs=0.004)
+    # The correction is built from each frame's own sky.
+    assert stellar.skies == pytest.approx(tuple(precomputed[1]))
+    assert stellar.evidence["skyRatio"] == pytest.approx((560.0 / 0.6) / 300.0, rel=0.02)
 
 
 def test_sky_response_needs_enough_sky_variation(tmp_path: Path) -> None:

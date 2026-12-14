@@ -14,13 +14,25 @@ claim PixInsight ImageIntegration equivalence.
 
 Sky-proportional response.  Residual flat-field error multiplies the sky, so
 its imprint on a frame (edge roll-off, a sky-dependent gradient) is
-proportional to that frame's sky level while the object and any additive
-instrumental signature are not.  When the sky level varies enough across a
-group, a per-tile robust regression of tile background against frame sky
-separates the two; the sky-proportional part is removed from every frame in
-proportion to its own sky before the frames are matched to the reference, so
-the master keeps the object and loses the sky-proportional structure that
-matching alone cannot remove from the reference.
+proportional to that frame's sky level while the object is not.  When the
+sky level varies enough across a group, a per-tile robust regression of tile
+background against frame sky separates the two; the sky-proportional part is
+removed from every frame in proportion to its own sky before the frames are
+matched to the reference, so the master keeps the object and loses the
+sky-proportional structure that matching alone cannot remove from the
+reference.
+
+The regression runs on the stellar scale: every frame's tile levels and its
+sky are multiplied by the frame's stellar scale first.  The light of the
+object (star halos, galaxy envelopes, nebulosity) reaches the sensor in
+proportion to the transparency, and transparency and sky are correlated
+within a night (airmass, thin cloud), so in a frame's own units a tile that
+holds object light changes with the sky although nothing on the sensor
+does.  On the stellar scale the object is the same in every frame and falls
+into the regression's intercept; only what follows the sky stays in the slope.
+An additive signature fixed on the sensor follows the stellar scale there, so
+where the transparency varies it is partly read as response and removed with
+it.
 """
 
 from __future__ import annotations
@@ -44,8 +56,8 @@ from ..native_kernels import TILE_OFFSET_KERNEL_ID, load_native_kernels
 from .integration import CalibrationError, FitsFrame
 
 
-GLOBAL_NORMALIZATION_VERSION = "matched-stellar-scale-plus-smoothed-additive-grid-v5"
-SKY_RESPONSE_VERSION = "sky-proportional-edge-response-theil-sen-sensor-frame-v2"
+GLOBAL_NORMALIZATION_VERSION = "matched-stellar-scale-plus-smoothed-additive-grid-v6"
+SKY_RESPONSE_VERSION = "sky-proportional-edge-response-theil-sen-sensor-frame-stellar-scale-v3"
 
 
 class _OffsetGridSpanUnsafe(CalibrationError):
@@ -1340,6 +1352,7 @@ def _fit_sky_response(
     workers: int,
     precomputed: tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]] | None = None,
     transforms: Sequence[Any] | None = None,
+    scales: Sequence[float] | None = None,
 ) -> _SkyResponse:
     """Sky-proportional response of the group, regressed in the sensor frame.
 
@@ -1350,6 +1363,12 @@ def _fit_sky_response(
     levels are therefore read in the sensor frame through each frame's
     registration transform, the response is fitted there, and carried back
     onto every frame's registered nodes.
+
+    ``scales`` are the stellar scales integration applies to the frames
+    (one where a frame has none).  Tile levels and skies are regressed on
+    that scale, where the object is the same in every frame; the returned
+    ``skies`` stay in each frame's own units, the ones the correction
+    ``scale * sky * response`` is built from.
     """
 
     reference_shape = frames[0].shape
@@ -1377,11 +1396,21 @@ def _fit_sky_response(
         return skipped("NOT_APPLICABLE", "image is too small for a sky-response grid")
 
     if precomputed is None:
-        levels, skies, _, _ = _group_tile_levels(frames, parameters, workers)
+        levels, frame_skies, _, _ = _group_tile_levels(frames, parameters, workers)
     else:
-        levels, skies, _, _ = precomputed
-    if not np.all(np.isfinite(skies)) or np.any(skies <= 0):
-        return skipped("NOT_APPLICABLE", "a frame has no measurable sky level", skies=[float(v) for v in skies])
+        levels, frame_skies, _, _ = precomputed
+    if not np.all(np.isfinite(frame_skies)) or np.any(frame_skies <= 0):
+        return skipped("NOT_APPLICABLE", "a frame has no measurable sky level", skies=[float(v) for v in frame_skies])
+    stellar = np.ones(len(frames), dtype=np.float64) if scales is None else np.asarray(scales, dtype=np.float64)
+    if stellar.shape != (len(frames),) or not np.all(np.isfinite(stellar)) or np.any(stellar <= 0):
+        raise CalibrationError(
+            "GLOBAL_NORMALIZATION_SCALE_INVALID",
+            "the sky response needs one finite positive stellar scale per registered input",
+        )
+    # From here on levels and skies are on the stellar scale: the object is
+    # constant across the frames there, whatever the transparency did.
+    levels = stellar[:, None, None] * levels
+    skies = stellar * frame_skies
     matrices = _sensor_frame_transforms(transforms, len(frames), x_nodes, y_nodes)
     registered_levels = levels
     classes: NDArray[np.int64] | None = (
@@ -1402,9 +1431,11 @@ def _fit_sky_response(
 
     sky_ratio = usable_sky_ratio(np.arange(len(frames)))
     common: dict[str, Any] = {
-        "skyLevels": [float(value) for value in skies],
+        "skyLevels": [float(value) for value in frame_skies],
+        "regressionUnits": "stellar-scale",
+        "stellarScaledSkyLevels": [float(value) for value in skies],
         "skyRatio": sky_ratio,
-        "skyRatioMeasure": "largest-within-orientation-class",
+        "skyRatioMeasure": "largest-within-orientation-class-on-the-stellar-scale",
         "tileGrid": [int(len(y_nodes)), int(len(x_nodes))],
         "regressionFrame": "sensor" if matrices is not None else "registered",
     }
@@ -1415,13 +1446,13 @@ def _fit_sky_response(
             "NOT_APPLICABLE",
             f"sky ratio {sky_ratio:.4g} is below {parameters.sky_response_minimum_sky_ratio:.4g}; "
             "the sky-proportional and additive structure cannot be separated",
-            skies=[float(v) for v in skies],
+            skies=[float(v) for v in frame_skies],
             **common,
         )
     if matrices is None:
         valid = np.all(np.isfinite(levels), axis=0)
         if np.count_nonzero(valid) < max(parameters.minimum_valid_offset_tiles, 3 * 3):
-            return skipped("NOT_APPLICABLE", "too few tiles have a level in every frame", skies=[float(v) for v in skies], **common)
+            return skipped("NOT_APPLICABLE", "too few tiles have a level in every frame", skies=[float(v) for v in frame_skies], **common)
         beta, alpha = _theil_sen_slopes(skies, levels)
     else:
         # ``levels`` become the levels in the sensor frame; the halves below
@@ -1432,10 +1463,10 @@ def _fit_sky_response(
         beta, alpha, levels, _ = _sensor_frame_slopes(levels, skies, matrices, x_nodes, y_nodes, classes)
         valid = np.count_nonzero(np.isfinite(levels), axis=0) >= 3
         if np.count_nonzero(valid) < max(parameters.minimum_valid_offset_tiles, 3 * 3):
-            return skipped("NOT_APPLICABLE", "too few sensor tiles have a level in three frames", skies=[float(v) for v in skies], **common)
+            return skipped("NOT_APPLICABLE", "too few sensor tiles have a level in three frames", skies=[float(v) for v in frame_skies], **common)
     beta_scale = float(np.nanmedian(beta[valid]))
     if not math.isfinite(beta_scale) or beta_scale <= 0:
-        return skipped("NOT_APPLICABLE", "the sky response has no positive median slope", skies=[float(v) for v in skies], **common)
+        return skipped("NOT_APPLICABLE", "the sky response has no positive median slope", skies=[float(v) for v in frame_skies], **common)
     # Tiles the object dominates (more than a few per cent of the sky above
     # it) cannot measure a per-cent response; they are left out of the fit.
     sky_median = float(np.median(skies))
@@ -1448,7 +1479,7 @@ def _fit_sky_response(
     valid = valid & ~object_tiles
     common["objectTilesExcluded"] = int(np.count_nonzero(object_tiles))
     if np.count_nonzero(valid) < max(parameters.minimum_valid_offset_tiles, 3 * 3):
-        return skipped("NOT_APPLICABLE", "too few object-free tiles", skies=[float(v) for v in skies], **common)
+        return skipped("NOT_APPLICABLE", "too few object-free tiles", skies=[float(v) for v in frame_skies], **common)
     full_response = beta / beta_scale - 1.0
     response = _high_pass_response(full_response, valid, parameters.offset_smoothing_sigma_nodes)
     _, low_order_amplitude = _location_and_mad((full_response - np.nan_to_num(response))[valid])
@@ -1494,7 +1525,7 @@ def _fit_sky_response(
             return skipped(
                 "NOT_NEEDED",
                 f"sky-proportional structure {amplitude:.3g} is below {parameters.sky_response_minimum_amplitude_fraction:.3g} of the sky",
-                skies=[float(v) for v in skies],
+                skies=[float(v) for v in frame_skies],
                 **common,
             )
         filled = _fill_grid(np.where(valid, response, np.nan), valid)
@@ -1520,7 +1551,7 @@ def _fit_sky_response(
             return skipped(
                 "NOT_NEEDED",
                 f"sky-proportional edge structure {amplitude:.3g} is below {parameters.sky_response_minimum_amplitude_fraction:.3g} of the sky",
-                skies=[float(v) for v in skies],
+                skies=[float(v) for v in frame_skies],
                 **common,
             )
         half_edges = tuple(
@@ -1567,7 +1598,7 @@ def _fit_sky_response(
             return skipped(
                 "REJECTED",
                 "no edge of the sky response is significant, roll-off shaped and reproduced by the two frame halves",
-                skies=[float(v) for v in skies],
+                skies=[float(v) for v in frame_skies],
                 **common,
             )
         grid = np.ascontiguousarray(_edge_model(kept, response.shape), dtype=np.float64)
@@ -1597,7 +1628,7 @@ def _fit_sky_response(
                     return skipped(
                         "REJECTED",
                         f"the first and second half of the sequence disagree on the sky response (correlation {time_correlation:.3g})",
-                        skies=[float(v) for v in skies],
+                        skies=[float(v) for v in frame_skies],
                         **common,
                     )
     else:
@@ -1618,7 +1649,7 @@ def _fit_sky_response(
         return skipped(
             "REJECTED",
             f"sky response reaches {extreme:.3g} of the sky, above {parameters.sky_response_maximum_fraction:.3g}",
-            skies=[float(v) for v in skies],
+            skies=[float(v) for v in frame_skies],
             **common,
         )
     frame_grids = (
@@ -1658,7 +1689,7 @@ def _fit_sky_response(
         return skipped(
             "REJECTED",
             f"the sky-proportional model leaves {residual_ratio:.3g} of the between-frame background structure",
-            skies=[float(v) for v in skies],
+            skies=[float(v) for v in frame_skies],
             **common,
         )
     evidence = {
@@ -1675,7 +1706,7 @@ def _fit_sky_response(
         **common,
     }
     return _SkyResponse(
-        "APPLIED", grid, x_nodes, y_nodes, tuple(float(v) for v in skies), _json_finite(evidence), frame_grids
+        "APPLIED", grid, x_nodes, y_nodes, tuple(float(v) for v in frame_skies), _json_finite(evidence), frame_grids
     )
 
 
@@ -2092,6 +2123,25 @@ def _with_low_order_target(
     )
 
 
+def _applied_stellar_scale(
+    scale_hint: StellarScaleHint | None, parameters: GlobalNormalizationParameters
+) -> float | None:
+    """The stellar scale integration applies to a frame, or ``None`` when its
+    hint is missing, was not accepted or lies outside the scale bounds (the
+    frame is then matched at unit scale)."""
+
+    scale = scale_hint.scale if scale_hint is not None else None
+    if (
+        scale_hint is not None
+        and scale_hint.status in {"REFERENCE_IDENTITY", "STELLAR_SCALE_ACCEPTED"}
+        and scale is not None
+        and math.isfinite(scale)
+        and parameters.minimum_scale <= scale <= parameters.maximum_scale
+    ):
+        return float(scale)
+    return None
+
+
 def _fit_coefficient(
     target: FitsFrame,
     reference: FitsFrame,
@@ -2122,14 +2172,8 @@ def _fit_coefficient(
             path=str(target.path),
         )
 
-    hint_scale = scale_hint.scale if scale_hint is not None else None
-    stellar_scale_accepted = bool(
-        scale_hint is not None
-        and scale_hint.status in {"REFERENCE_IDENTITY", "STELLAR_SCALE_ACCEPTED"}
-        and hint_scale is not None
-        and math.isfinite(hint_scale)
-        and parameters.minimum_scale <= hint_scale <= parameters.maximum_scale
-    )
+    hint_scale = _applied_stellar_scale(scale_hint, parameters)
+    stellar_scale_accepted = hint_scale is not None
     if not stellar_scale_accepted and not parameters.allow_offset_only_fallback:
         reason = (
             "missing stellar scale hint"
@@ -2141,7 +2185,7 @@ def _fit_coefficient(
             reason,
             path=str(target.path),
         )
-    scale = float(hint_scale) if stellar_scale_accepted else 1.0
+    scale = hint_scale if hint_scale is not None else 1.0
     residual = y - scale * x
     residual_center, residual_sigma = _location_and_mad(residual)
     if residual_sigma > np.finfo(np.float64).eps:
@@ -2364,7 +2408,12 @@ def fit_registered_group_global_normalization(
         native_threads = max(1, workers // fit_workers)
         group_levels = _group_tile_levels(frames, parameters, workers)
         sky_response = _fit_sky_response(
-            frames, parameters, workers, precomputed=group_levels, transforms=transforms
+            frames,
+            parameters,
+            workers,
+            precomputed=group_levels,
+            transforms=transforms,
+            scales=[_applied_stellar_scale(hint, parameters) or 1.0 for hint in hints],
         )
         skies = sky_response.skies if sky_response.applied else (0.0,) * len(frames)
         reference_response = sky_response.for_frame(reference_index)

@@ -136,7 +136,10 @@ backend truth flags are described in
    the group, the sky-proportional part of each frame's background (residual
    flat-field structure) is separated from the object by regression in the
    sensor frame (through each frame's registration transform, so a meridian
-   flip does not move it) and removed before matching, and the master's
+   flip does not move it) and on the stellar scale (tile levels and sky
+   multiplied by each frame's stellar scale, so object light, which follows
+   the transparency, is the same in every frame and is not read as
+   response) and removed before matching, and the master's
    background tilt is moved to the flattest non-negative mix of the frames'
    own tilts, so gradients of different nights cancel where they disagree.
    The filter masters of one run are cropped to one common rectangle so
