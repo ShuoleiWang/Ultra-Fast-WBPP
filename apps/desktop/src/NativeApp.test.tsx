@@ -1515,6 +1515,45 @@ describe("result previews", () => {
     expect(screen.getByRole("button", { name: "显示输出：NGC7331_2026-09-21_2210" })).toBeEnabled();
   });
 
+  it("pairs ordinary and Stable masters with their own previews for the same filter", async () => {
+    render(<App />);
+    await reachRun();
+    const stable = {
+      ...solvedArtifact,
+      name: "Stable/R.fits",
+      path: "/result/Stable/R.fits",
+      receipt: { ...solvedArtifact.receipt, artifactId: "stable-r", relativePath: "Stable/R.fits" },
+    };
+    const preview = (prefix: string, data: string) => ({
+      kind: "MONO_PREVIEW_PNG" as const,
+      name: prefix + "R.png",
+      path: "/result/" + prefix + "previews/R.png",
+      detail: "mono",
+      filter: solvedArtifact.filter,
+      target: solvedArtifact.target,
+      previewDataUrl: data,
+      receipt: {
+        artifactId: prefix + "preview",
+        relativePath: prefix + "previews/R.png",
+        sha256: "b".repeat(64),
+        sizeBytes: 1,
+      },
+    });
+    const primary = "data:image/png;base64,QQ==";
+    const secondary = "data:image/png;base64,Qg==";
+    await act(async () =>
+      native.handlers?.onComplete({
+        jobId: "run-native-1",
+        outputDirectory: "/result",
+        artifacts: [solvedArtifact, stable, preview("Stable/", secondary), preview("", primary)],
+        gate: { decision: "ready", checks: readyChecks },
+      }),
+    );
+    await screen.findByText(/最终校验 · 天文定位完成/);
+    const images = [...document.querySelectorAll(".card .shot img")];
+    expect(images.map((image) => image.getAttribute("src"))).toEqual([primary, secondary]);
+  });
+
   it("falls back to no preview when the controller carried none and the asset protocol is unavailable", async () => {
     render(<App />);
     await reachRun();

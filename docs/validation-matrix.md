@@ -141,6 +141,16 @@ At radius 2.5 px noise rose by 0.15% in L and 0.22% in R. A paired spatial boots
 
 On masked L, regressing Stable against the primary in differences of Gaussian smoothings gave slopes of 0.992–1.002 for adjacent scales from σ = 16 to 512 px and 0.980 at 8–16 px. Both images share exposures and processing. Agreement measures changes relative to the primary, and cannot demonstrate recovery of a real filament or rule out shared artifacts. These figures describe one field and one sampling scale.
 
+**Standard evaluator.** With Stable as the candidate and the ordinary master as the reference, `tools/validation/evaluate_masters.py` returned **WORSE** on L, R and G. These three filters passed the effective-noise and PSF checks but failed both the edge/interior pixel-noise ratio and the count of detections with flat tops. B has no verdict because SEP found no valid pixels in a background annulus. The fixed-position measurements above are separate. There is no matched PixInsight comparison for this run.
+
+| Filter | 8×8 effective-noise gain (95% CI) | Edge/interior noise | Flat-top detections |
+|---|---:|---:|---:|
+| L | 1.064 [1.054, 1.075] | 1.083 → 1.111 | 453 → 669 |
+| R | 1.061 [1.051, 1.071] | 1.097 → 1.137 | 273 → 500 |
+| G | 1.061 [1.055, 1.069] | 1.092 → 1.117 | 271 → 469 |
+
+On L the edge scatter fell from 2.23 to 1.26 ADU and the interior fell further in proportion, from 2.06 to 1.13 ADU. The detector found 5,033 sources in the primary and 7,597 in Stable. Among 4,571 matched sources, flat-top flags changed from 411 to 424 (289 gained the flag and 276 lost it). Unmatched detections account for 203 of the net 216 additional flags. The count alone cannot distinguish real sources, changes in noise correlation or artifacts.
+
 ## Opt-in advanced algorithms (2026-09-25)
 
 Both options are off by default; see [advanced algorithms](recipes/advanced-algorithms.md). Reference project throughout: NGC 7331, 62 admitted Lights (L 26 / R 12 / G 11 / B 13), 6252x4176, M3 Pro, macOS 27, `run-project --workers 8`, Release native library, `calibration.workflow: mono-standard-v1`.
