@@ -297,6 +297,7 @@ def build_e2e_request(
         ordinary_integration_backend="auto",
         proper_coaddition=ProperCoadditionParameters(
             enabled=recipe.proper_coaddition.enabled,
+            mode=recipe.proper_coaddition.mode,
             outlier_handling=recipe.proper_coaddition.outlier_handling,
             apodization_pixels=recipe.proper_coaddition.apodization_pixels,
         ),

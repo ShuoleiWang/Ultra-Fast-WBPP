@@ -115,6 +115,20 @@ fn advanced_algorithms_are_absent_unless_enabled_and_refuse_drizzle() {
     );
     assert!(value["recipe"].get("integration").is_none());
 
+    assert!(value["recipe"]["properCoaddition"].get("mode").is_none());
+    let mut stable = base.clone();
+    stable["properCoaddition"] = serde_json::json!({"enabled": true, "mode": "stable"});
+    let payload = project_request_json(&build(stable.clone()), &output).unwrap();
+    assert_eq!(payload["recipe"]["properCoaddition"]["mode"], "stable");
+    assert_eq!(
+        payload["recipe"]["properCoaddition"]["outlierHandling"],
+        "reuse-rejection"
+    );
+    stable["properCoaddition"]["outlierHandling"] = serde_json::json!("none");
+    assert!(project_request_json(&build(stable), &output)
+        .unwrap_err()
+        .contains("reuse-rejection"));
+
     // The engine refuses the pair; the run never starts.
     let mut conflict = base.clone();
     conflict["drizzleEnabled"] = serde_json::json!(true);

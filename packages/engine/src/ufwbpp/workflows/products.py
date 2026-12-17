@@ -19,6 +19,7 @@ from ..path_budget import WORK_DIRECTORY
 from ..solvers.base import SolverBackend, validate_wcs_header
 from ..stacking.drizzle_native import DrizzleGroupRequest, drizzle_group, verify_drizzle_receipt
 from ..stacking.integration import CalibrationError, read_frame_info
+from ..stacking.proper_coaddition import ProperCoadditionParameters
 from .common import _emit, _relativize_solver_attempts, _safe_token
 from .contracts import IntegrationMode, ProgressStage, E2EError, DrizzleOptions, E2ERequest, ProgressCallback
 from .solve import _read_image_header, _wcs_grid_disagreement, _solve_one, _SolverHints, _WCS_CARD_PATTERN
@@ -210,6 +211,7 @@ def _ordinary_candidates(
 def _promote_proper_coadds(
     *,
     proper_paths: Mapping[str, str],
+    options: ProperCoadditionParameters = ProperCoadditionParameters(),
     solved_products: Mapping[str, Path],
     products_dir: Path,
     staging: Path,
@@ -235,7 +237,7 @@ def _promote_proper_coadds(
             )
         source = Path(proper_paths[filter_name]).resolve(strict=True)
         token = _safe_token(filter_name)
-        destination = products_dir / token / f"{token}.proper.fits"
+        destination = products_dir / token / f"{token}.{options.suffix}.fits"
         destination.parent.mkdir(parents=True, exist_ok=True)
         try:
             with source.open("rb") as input_stream, destination.open("xb") as output_stream:
@@ -274,8 +276,9 @@ def _promote_proper_coadds(
                 header["OAFSTATE"] = ("SOLVED", "Carries a verified same-grid solution")
                 header["OAFWCS"] = ("INHERITED", "Copied from the same-grid solved master")
                 header["OAFWCSIN"] = (solved.name, "Master whose verified WCS was copied")
+                description = "Stable PSF coadd" if options.mode == "stable" else "proper coadd (ZOGY)"
                 header.add_history(
-                    "Ultra-Fast WBPP: proper coadd (ZOGY); WCS copied from the "
+                    f"Ultra-Fast WBPP: {description}; WCS copied from the "
                     f"independently verified solve of {solved.name} on the identical grid"
                 )
                 for hdu in hdul:

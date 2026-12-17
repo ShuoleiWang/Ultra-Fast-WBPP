@@ -81,6 +81,8 @@ WBPP 的耗时是对相同输入、其默认流程的一次测量；两者的处
 
 截图由 [`apps/desktop/scripts/screenshots.py`](../apps/desktop/scripts/screenshots.py) 从应用自带的带标注浏览器演示渲染；其中的数字是界面占位值，不是测量结果。逐步上手指南和常见问题见 [getting-started.zh-CN.md](getting-started.zh-CN.md)。
 
+单目标项目还可以在高级选项中开启 Proper coaddition，选择 [Stable 分区 PSF 模式](recipes/advanced-algorithms.md#stable-local-psf-coaddition)。额外的线性图和预览保存在 `Stable/`，常规主图和彩色结果仍保留在项目根目录。
+
 ## 下载
 
 发布版本会出现在 [Releases 页面](https://github.com/ShuoleiWang/Ultra-Fast-WBPP/releases)，附校验和与安装包验证清单。目前的用法是从源码构建（[指南](building-from-source.md)，英文），在 Mac 上一串命令：

@@ -4,6 +4,10 @@ All notable changes are documented here. The format follows Keep a Changelog and
 
 ## [Unreleased]
 
+### Optional Stable coaddition for single targets
+
+- Added an experimental [Stable mode](docs/recipes/advanced-algorithms.md#stable-local-psf-coaddition) to the desktop and recipes. It measures local stellar profiles on registered Lights and writes separate filter images, eligible SuperL and previews under `Stable/`. Existing proper coaddition recipes keep ZOGY. The primary images and colour workflow stay unchanged.
+
 ### The sky response no longer adds light round bright objects
 
 - **The defect.** The sky-proportional response of the global normalization regressed every tile's background on the frame's sky in the frame's own units. Object light reaches the sensor times the transparency, and within a night the transparency falls as the sky brightens, so a tile that holds a star's wings or a galaxy's envelope has a lower slope than an empty one. That was read as a response dip of object × d(transparency)/d(sky), and the correction returned it to the master as light. On a 271-Light LRGB project of Abell 399/401 (112 L Lights admitted; in the larger pier-side group the sky runs from 229 to 387 ADU, the transparency from 1.02 to 0.41, correlation −0.83, −0.0028 per ADU) the fitted response fell by 0.21 % of the sky per ADU of object light in a tile (0.28 % predicted), and the L master held 5.0–6.0 ADU too much out to 380 px from a magnitude 7 star, 4.2–5.5 round one cD galaxy and 2.4–3.7 round the other, against a stack of the same field whose response had been rejected. R, G and B rejected the model and were not affected.

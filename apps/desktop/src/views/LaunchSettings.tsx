@@ -1,7 +1,14 @@
 import { useState } from "react";
 import type { Translator } from "../i18n";
 import { CheckIcon, CpuIcon, FolderIcon, PlayIcon } from "../icons";
-import { DRIZZLE_KERNELS, DRIZZLE_SCALES, type CatalogInfo, type DrizzleKernel, type DrizzleScale } from "../types";
+import {
+  DRIZZLE_KERNELS,
+  DRIZZLE_SCALES,
+  type CatalogInfo,
+  type CoadditionMode,
+  type DrizzleKernel,
+  type DrizzleScale,
+} from "../types";
 import type { StartBlocker } from "../useWorkflow";
 import { MasterForm, SolverRow } from "./MasterForm";
 import { Alert, engineBlockerText, filterName, formatBytes, type Workflow } from "./common";
@@ -235,9 +242,29 @@ export function LaunchSettings({
                   />
                   <span>
                     <strong>{t("properCoaddition")}</strong>
-                    <small>{workflow.drizzleEnabled ? t("properCoadditionDrizzle") : t("properCoadditionHint")}</small>
+                    <small>
+                      {workflow.drizzleEnabled
+                        ? t("properCoadditionDrizzle")
+                        : workflow.coadditionMode === "stable"
+                          ? t("stableHint")
+                          : t("properCoadditionHint")}
+                    </small>
                   </span>
                 </label>
+                {workflow.properCoadditionEnabled && !workflow.drizzleEnabled && (
+                  <div className="field-row">
+                    <label htmlFor="coaddition-mode">{t("coadditionMode")}</label>
+                    <select
+                      id="coaddition-mode"
+                      value={workflow.coadditionMode}
+                      disabled={workflow.runNavigationLocked}
+                      onChange={(event) => workflow.setCoadditionMode(event.target.value as CoadditionMode)}
+                    >
+                      <option value="zogy">{t("coadditionZogy")}</option>
+                      <option value="stable">{t("coadditionStable")}</option>
+                    </select>
+                  </div>
+                )}
               </div>
             </section>
             <section className="panel" aria-labelledby="solver-title">

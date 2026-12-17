@@ -123,6 +123,24 @@ Reference project: NGC 7331, 62 admitted Lights (L 26 / R 12 / G 11 / B 13), 625
 | Thin cloud and shared elongation (gate evidence revision 6) | Unit tests of the cohort extinction models, the thin-cloud keep and its escalation, a dim frame without airmass, shared versus coherent elongation. M31 Hα night (12-inch f/4 Newtonian): 10 of 30 frames integrated instead of 4, sky noise 39 % lower. | Passing; the desktop review flow was not re-run |
 | Gaia DR2 index tiles | Tile file names against `HEALPIX`/`HPNSIDE` and the receipt's index identity in the engine and in the desktop receipt check; tile union across a tile boundary; the 48-tile set installed and verified on macOS. | Passing on macOS; the Windows install was not run |
 
+## Stable local PSF coaddition
+
+A four-night, 26 MP project on Apple Silicon supplied 271 Lights. The pipeline admitted 112 L, 46 R, 50 G and 51 B. One run at the base revision `06c6063` took 264 s and one with [Stable](recipes/advanced-algorithms.md#stable-local-psf-coaddition) enabled took 361 s on the same machine under varying load. L, R, G, B and SuperL retained their SHA-256 digests. The ordinary LRGB pixels matched exactly, with only checksum card timestamps differing.
+
+Both images in each comparison used the same 345 star positions and 27,550 empty apertures. Width is the median radial FWHM in pixels. Noise is the robust scatter of aperture sums in ADU at radius 4 px with a local sky annulus at 9–12 px. Flux change is the median stellar change at radius 12 px.
+
+| Channel | Ordinary → Stable FWHM | Ordinary → Stable noise | Flux change |
+|---|---:|---:|---:|
+| L | 5.18 → 4.94 | 19.94 → 19.47 | −0.32% |
+| SuperL | 5.14 → 4.89 | 17.71 → 17.29 | −0.31% |
+| R | 4.98 → 4.74 | 9.95 → 9.73 | −0.31% |
+| G | 4.93 → 4.72 | 16.60 → 16.08 | −0.29% |
+| B | 5.16 → 4.92 | 14.98 → 14.53 | −0.28% |
+
+At radius 2.5 px noise rose by 0.15% in L and 0.22% in R. A paired spatial bootstrap of the empty apertures (380 occupied 256 px blocks, 500 draws, seed 399401) gave 95% percentile intervals for the L noise change of −3.37% to −1.28% at radius 4 and −1.24% to +1.31% at radius 2.5. These intervals measure variation across this field only.
+
+On masked L, regressing Stable against the primary in differences of Gaussian smoothings gave slopes of 0.992–1.002 for adjacent scales from σ = 16 to 512 px and 0.980 at 8–16 px. Both images share exposures and processing. Agreement measures changes relative to the primary, and cannot demonstrate recovery of a real filament or rule out shared artifacts. These figures describe one field and one sampling scale.
+
 ## Opt-in advanced algorithms (2026-09-25)
 
 Both options are off by default; see [advanced algorithms](recipes/advanced-algorithms.md). Reference project throughout: NGC 7331, 62 admitted Lights (L 26 / R 12 / G 11 / B 13), 6252x4176, M3 Pro, macOS 27, `run-project --workers 8`, Release native library, `calibration.workflow: mono-standard-v1`.

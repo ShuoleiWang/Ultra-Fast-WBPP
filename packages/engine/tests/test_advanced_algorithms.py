@@ -501,3 +501,86 @@ def test_frames_prepared_ahead_give_the_sequential_coadd_bit_for_bit(
     assert records[0][2][0].startswith("moffat")
     measured = [fwhm for source, fwhm in records[0][:2]]
     assert records[0][2][1] == pytest.approx(float(np.median(measured)))
+
+
+def test_stable_roundtrip_keeps_old_proper_recipe_and_rejects_invalid_modes() -> None:
+    legacy = {"enabled": True, "outlierHandling": "reuse-rejection", "apodizationPixels": 64}
+    assert Recipe.from_dict({"properCoaddition": legacy}).serializable()["properCoaddition"] == legacy
+    stable = {**legacy, "mode": "stable"}
+    parsed = Recipe.from_dict({"properCoaddition": stable})
+    assert parsed.serializable()["properCoaddition"] == stable
+    assert Recipe.from_dict(parsed.serializable()) == parsed
+    for extra in ({"mode": "unknown"}, {"mode": []}, {"outlierHandling": "none"}):
+        with pytest.raises(RecipeError):
+            Recipe.from_dict({"properCoaddition": {**stable, **extra}})
+    with pytest.raises(RecipeError, match="drizzle"):
+        Recipe.from_dict({"properCoaddition": stable, "drizzle": {"enabled": True}})
+
+
+def test_stable_multi_tile_result_preserves_flux_rejection_edges_and_order(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from ufwbpp.stacking import stable
+    from ufwbpp.stacking.groups import _RejectionMaskRecorder
+
+    monkeypatch.setattr(stable, "_TILE", 240)
+    group = _group(tmp_path, frames=9)
+    shape = HEIGHT, WIDTH
+    masks = _RejectionMaskRecorder(len(group), shape)
+    master = tmp_path / "master.fits"
+    integrate_expressions(group, master, tile_observer=masks, durable=False)
+    before = master.read_bytes()
+    ordinary = _read(master)
+    # The real rejection map of the clean group is reused with a deliberately
+    # contaminated row. The rejected samples must have no influence anywhere.
+    bits = masks.bits
+    bits[0][150, :] = 0
+
+    def coadd(name: str, workers: int) -> np.ndarray:
+        dest = tmp_path / name
+        record = proper_coadd_group(
+            group, dest, master_path=master, shape=shape, flux_scales=[1.0] * len(group),
+            accepted_bits=bits, metadata={"OAFNSCL": 65535.0},
+            parameters=ProperCoadditionParameters(enabled=True, mode="stable"),
+            max_memory_bytes=128 * 1024**2, workers=workers, durable=False,
+        )
+        assert record.serializable()["algorithm"] == "stable-local-psf-v1"
+        assert record.stable is not None and record.stable["tileCount"] == 4
+        assert record.replaced_samples >= WIDTH
+        return _read(dest)
+
+    clean = coadd("clean.fits", 1)
+    dirty = _read(Path(group[0].source_path))
+    dirty[150] += 50000
+    group[0] = FrameExpression(str(_write(tmp_path / "dirty.fits", dirty)))
+    result = coadd("rejected.fits", 3)
+    np.testing.assert_array_equal(result, clean)
+    assert master.read_bytes() == before
+    np.testing.assert_array_equal(result[:28], ordinary[:28])
+    assert np.all(np.isfinite(result))
+    assert np.median(result) == pytest.approx(np.median(ordinary), abs=0.25)
+    # Check stars on the tile boundaries as well as the rest of the field.
+    for x in (96, 144, 192, 240, 288):
+        for y in (96, 144, 192):
+            sl = np.s_[y-20:y+21, x-20:x+21]
+            assert np.sum(result[sl] - SKY) == pytest.approx(np.sum(ordinary[sl] - SKY), rel=0.06)
+    with pytest.raises(CalibrationError, match="OUTPUT_EXISTS"):
+        coadd("clean.fits", 1)
+
+
+def test_stable_never_fabricates_a_psf_or_publishes_on_failure(tmp_path: Path) -> None:
+    rng = np.random.default_rng(47)
+    shape = HEIGHT, WIDTH
+    values = rng.normal(SKY, 2.0, shape)
+    path = _write(tmp_path / "empty.fits", values)
+    dest = tmp_path / "failed.fits"
+    for budget, code in [(128, "PROPER_COADD_MEMORY"), (64 * 1024**2, "STABLE_PSF_UNMEASURED")]:
+        with pytest.raises(CalibrationError, match=code):
+            proper_coadd_group(
+                [FrameExpression(str(path))], dest, master_path=path, shape=shape,
+                flux_scales=[1.0], accepted_bits=[np.packbits(np.ones(shape, dtype=bool), axis=1)],
+                metadata={"OAFNSCL": 65535.0},
+                parameters=ProperCoadditionParameters(enabled=True, mode="stable"),
+                max_memory_bytes=budget, durable=False,
+            )
+    assert list(tmp_path.iterdir()) == [path]

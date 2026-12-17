@@ -281,7 +281,12 @@ const EN = {
   advancedAlgorithms: "Advanced algorithms",
   advancedAlgorithmsBadge: "OPT-IN",
   advancedAlgorithmsHint:
-    "Opt-in and measured only on the reference project, where it showed no point-source gain over the master; it can help when the frames differ much in FWHM. It writes an extra file per channel with its own PSF and never replaces the master.",
+    "Create a second set of linear images for comparison. The ordinary masters and color image stay unchanged. Choose ZOGY or Stable for a single target.",
+  coadditionMode: "Extra coadd",
+  coadditionZogy: "ZOGY · global PSF",
+  coadditionStable: "Stable · local PSF (experimental)",
+  stableHint:
+    "Writes additional channels and eligible SuperL to Stable/. Uses local stellar profiles and a fixed frequency window. Needs isolated stars, extra processing time and memory.",
   properCoaddition: "Proper coaddition (extra product)",
   properCoadditionHint:
     "Writes <FILTER>.proper.fits under details/runs/<target>/products/<FILTER>/, beside that target's solved master, reusing the integration's rejection. The masters in the output folder are unchanged.",
@@ -1104,8 +1109,12 @@ const ZH: Record<MessageKey, string> = {
   drizzleDropShrink: "液滴收缩",
   advancedAlgorithms: "进阶算法",
   advancedAlgorithmsBadge: "需手动开启",
-  advancedAlgorithmsHint:
-    "需手动开启，仅在参考项目上测量过：在那里它相对主图没有测出点源增益；各帧 FWHM 差异大时可能有帮助。它为每个通道额外写一个带自身 PSF 的文件，从不替换主图。",
+  advancedAlgorithmsHint: "为单目标项目额外输出线性图供对照，保留常规主图和彩色结果。可选 ZOGY 或 Stable。",
+  coadditionMode: "附加叠加方式",
+  coadditionZogy: "ZOGY · 全场 PSF",
+  coadditionStable: "Stable · 分区 PSF（实验性）",
+  stableHint:
+    "按各区域的恒星轮廓和固定频率窗叠加。在 Stable/ 中另存各通道和符合条件的 SuperL。需要足够的孤立恒星，耗时和内存用量会增加。",
   properCoaddition: "Proper coaddition（额外产品）",
   properCoadditionHint:
     "在 details/runs/<目标>/products/<FILTER>/ 下、该目标已完成天文定位的主图旁边额外写出 <FILTER>.proper.fits，沿用积分自身的像素拒绝；输出文件夹里的主图不变。",

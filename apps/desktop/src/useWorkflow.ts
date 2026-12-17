@@ -41,7 +41,7 @@ import type {
   StageProgress,
   WorkflowStep,
 } from "./types";
-import { PROPER_COADDITION_REQUEST } from "./types";
+import { type CoadditionMode, PROPER_COADDITION_REQUEST } from "./types";
 
 import {
   CONTENT_DIGEST,
@@ -179,6 +179,7 @@ export function useWorkflow(t: Translator) {
   // the recipe below is byte-for-byte the recipe sent before it existed. The
   // extra product never replaces the master.
   const [properCoadditionEnabled, setProperCoadditionEnabled] = useState(false);
+  const [coadditionMode, setCoadditionMode] = useState<CoadditionMode>("zogy");
   const [superLuminanceEnabled, setSuperLuminanceEnabled] = useState(true);
   const [catalogList, setCatalogList] = useState<CatalogListResponse>();
   const [catalogDoctor, setCatalogDoctor] = useState<CatalogDoctorResponse>();
@@ -1142,7 +1143,14 @@ export function useWorkflow(t: Translator) {
           // The engine refuses proper coaddition together with drizzle (the
           // drizzled master lives on a finer grid, so the coadd has no
           // same-grid solved master to inherit a verified WCS from).
-          ...(properCoadditionEnabled && !drizzleEnabled ? { properCoaddition: PROPER_COADDITION_REQUEST } : {}),
+          ...(properCoadditionEnabled && !drizzleEnabled
+            ? {
+                properCoaddition:
+                  coadditionMode === "stable"
+                    ? { ...PROPER_COADDITION_REQUEST, mode: coadditionMode }
+                    : PROPER_COADDITION_REQUEST,
+              }
+            : {}),
           ...(superLuminanceEnabled ? {} : { superLuminance: false as const }),
           // Present only when the engine screens, so a Blink run sends the
           // recipe it sent before automatic screening existed.
@@ -1521,6 +1529,8 @@ export function useWorkflow(t: Translator) {
     setDrizzleKernel,
     properCoadditionEnabled,
     setProperCoadditionEnabled,
+    coadditionMode,
+    setCoadditionMode,
     superLuminanceEnabled,
     setSuperLuminanceEnabled,
     automaticScreening,

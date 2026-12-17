@@ -81,6 +81,8 @@ It is preprocessing only: no stretching, gradient removal, deconvolution or colo
 
 Screenshots are rendered from the app's labelled browser demo by [`apps/desktop/scripts/screenshots.py`](apps/desktop/scripts/screenshots.py); the numbers in them are interface placeholders, not measurements. The step-by-step guide with an FAQ is [docs/getting-started.md](docs/getting-started.md).
 
+For a single target, the optional [Stable mode](docs/recipes/advanced-algorithms.md#stable-local-psf-coaddition) writes a second set of linear images and previews to `Stable/`. The ordinary masters and colour image stay in the project root.
+
 ## Download
 
 Releases will appear on the [Releases page](https://github.com/ShuoleiWang/Ultra-Fast-WBPP/releases) with checksums and bundle attestations. Today the way in is building from source ([guide](docs/building-from-source.md)): one command chain on a Mac,

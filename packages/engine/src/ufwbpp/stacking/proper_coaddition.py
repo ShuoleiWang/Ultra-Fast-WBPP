@@ -57,6 +57,9 @@ from .integration import (
 # Algorithm identity.  A receipt written by a different version of the maths
 # is distinguishable from this one by this string alone.
 PROPER_COADD_ALGORITHM_ID = "zogy-proper-coadd-v1"
+STABLE_COADD_ALGORITHM_ID = "stable-local-psf-v1"
+DEFAULT_COADD_MODE = "zogy"
+COADD_MODES = (DEFAULT_COADD_MODE, "stable")
 
 # Stamp geometry of the empirical PSF: 31x31 around each star.
 PSF_STAMP_RADIUS = 15
@@ -84,10 +87,23 @@ class ProperCoadditionParameters:
     enabled: bool = False
     outlier_handling: str = "reuse-rejection"
     apodization_pixels: int = 64
+    mode: str = DEFAULT_COADD_MODE
+
+    @property
+    def algorithm_id(self) -> str:
+        return STABLE_COADD_ALGORITHM_ID if self.mode == "stable" else PROPER_COADD_ALGORITHM_ID
+
+    @property
+    def suffix(self) -> str:
+        return "stable" if self.mode == "stable" else "proper"
 
     def validate(self) -> None:
         if not isinstance(self.enabled, bool):
             raise ValueError("proper_coaddition.enabled must be a boolean")
+        if self.mode not in COADD_MODES:
+            raise ValueError("proper_coaddition.mode must be zogy or stable")
+        if self.mode == "stable" and self.outlier_handling != "reuse-rejection":
+            raise ValueError("Stable coaddition requires outlier_handling=reuse-rejection")
         if self.outlier_handling not in OUTLIER_HANDLINGS:
             raise ValueError(
                 "proper_coaddition.outlier_handling must be one of: "
@@ -107,6 +123,7 @@ class ProperCoadditionParameters:
             "enabled": self.enabled,
             "outlierHandling": self.outlier_handling,
             "apodizationPixels": self.apodization_pixels,
+            **({"mode": self.mode} if self.mode != DEFAULT_COADD_MODE else {}),
         }
 
 
@@ -143,10 +160,12 @@ class ProperCoadditionResult:
     padded_shape: tuple[int, int]
     frames_prepared_ahead: int = 1
     output_sha256: str | None = None
+    stable: Mapping[str, Any] | None = None
 
     def serializable(self) -> dict[str, Any]:
         return {
-            "algorithm": PROPER_COADD_ALGORITHM_ID,
+            "algorithm": STABLE_COADD_ALGORITHM_ID if self.stable is not None else PROPER_COADD_ALGORITHM_ID,
+            **({"stable": dict(self.stable)} if self.stable is not None else {}),
             "outputPath": self.output_path,
             "shape": list(self.shape),
             "paddedShape": list(self.padded_shape),
@@ -379,14 +398,14 @@ def _isolated(
     return np.asarray(selected, dtype=np.int64)
 
 
-def _stack_star_stamps(
+def _centered_star_stamps(
     values: NDArray[np.float32],
     rows: NDArray[np.int64],
     columns: NDArray[np.int64],
     radius: int,
     invalid: NDArray[np.bool_] | None = None,
-) -> tuple[NDArray[np.float32] | None, int]:
-    """Sigma-clipped mean of recentred, unit-sum star stamps.
+) -> list[tuple[int, int, NDArray[np.float32]]]:
+    """Return the position and recentred unit-flux stamp of each usable star.
 
     ``invalid`` marks the pixels that held no data before they were filled
     for the transform; a stamp touching one is skipped.
@@ -395,7 +414,7 @@ def _stack_star_stamps(
     ndimage = _ndimage()
     size = 2 * radius + 1
     axis = np.arange(size, dtype=np.float64) - radius
-    stamps: list[NDArray[np.float32]] = []
+    stamps: list[tuple[int, int, NDArray[np.float32]]] = []
     for row, column in zip(rows.tolist(), columns.tolist(), strict=True):
         stamp = np.asarray(
             values[row - radius : row + radius + 1, column - radius : column + radius + 1],
@@ -431,7 +450,18 @@ def _stack_star_stamps(
         flux = float(np.sum(shifted))
         if not math.isfinite(flux) or flux <= 0:
             continue
-        stamps.append(np.asarray(shifted / flux, dtype=np.float32))
+        stamps.append((row, column, np.asarray(shifted / flux, dtype=np.float32)))
+    return stamps
+
+
+def _stack_star_stamps(
+    values: NDArray[np.float32],
+    rows: NDArray[np.int64],
+    columns: NDArray[np.int64],
+    radius: int,
+    invalid: NDArray[np.bool_] | None = None,
+) -> tuple[NDArray[np.float32] | None, int]:
+    stamps = [s for _, _, s in _centered_star_stamps(values, rows, columns, radius, invalid)]
     if len(stamps) < PSF_MINIMUM_STARS:
         return None, len(stamps)
     block = np.stack(stamps, axis=0).astype(np.float64)
@@ -547,6 +577,7 @@ def proper_coadd_group(
     max_memory_bytes: int,
     workers: int = 1,
     durable: bool = True,
+    crop: tuple[int, int, int, int] | None = None,
 ) -> ProperCoadditionResult:
     """Coadd one registered, normalized group properly; create-only output.
 
@@ -569,6 +600,16 @@ def proper_coadd_group(
         raise CalibrationError(
             "PROPER_COADD_REJECTION_UNAVAILABLE",
             "reuse-rejection needs one accepted-sample mask per frame",
+        )
+    if parameters.mode == "stable":
+        from .stable import stable_coadd_group
+
+        assert accepted_bits is not None
+        return stable_coadd_group(
+            canonical, Path(output_path), master_path=Path(master_path), shape=shape,
+            flux_scales=flux_scales, accepted_bits=accepted_bits, metadata=metadata,
+            parameters=parameters, division_floor=division_floor, max_memory_bytes=max_memory_bytes,
+            workers=workers, durable=durable, crop=crop,
         )
     budget = int(max_memory_bytes)
     # As many frames in flight as the budget holds, down to one at a time.

@@ -156,6 +156,11 @@ pub(super) fn validate_completion(
             .and_then(|value| value.to_str())
             .unwrap_or("artifact")
             .to_owned();
+        let name = if record.get("variant").and_then(serde_json::Value::as_str) == Some("stable") {
+            format!("Stable/{name}")
+        } else {
+            name
+        };
         artifacts.push(UiArtifact {
             kind: kind.to_owned(),
             name,

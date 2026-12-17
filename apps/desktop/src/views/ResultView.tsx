@@ -23,6 +23,7 @@ function previewFor(artifact: OutputArtifact, artifacts: OutputArtifact[], nativ
   const match = artifacts.find(
     (candidate) =>
       PREVIEW_KINDS.includes(candidate.kind) &&
+      candidate.receipt?.relativePath.startsWith("Stable/") === artifact.receipt?.relativePath.startsWith("Stable/") &&
       (candidate.filter ?? "") === (artifact.filter ?? "") &&
       (candidate.target ?? "") === (artifact.target ?? ""),
   );

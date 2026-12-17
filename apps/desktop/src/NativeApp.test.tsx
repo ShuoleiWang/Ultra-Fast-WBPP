@@ -565,6 +565,25 @@ describe("native product workflow", () => {
     expect(recipe).not.toHaveProperty("integration");
   });
 
+  it("passes Stable explicitly while preserving the ordinary integration recipe", async () => {
+    render(<App />);
+    await reachRecipe();
+    await userEvent.click(screen.getByText("高级选项与解算器设置"));
+    await userEvent.click(screen.getByRole("checkbox", { name: /Proper coaddition/ }));
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "附加叠加方式" }), "stable");
+    expect(screen.getByText(/Stable\/ 中另存/)).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "选择输出文件夹" }));
+    await userEvent.click(screen.getByRole("button", { name: /开始处理/ }));
+    const { recipe } = native.startRun.mock.calls[0][0];
+    expect(recipe.properCoaddition).toEqual({
+      enabled: true,
+      mode: "stable",
+      outlierHandling: "reuse-rejection",
+      apodizationPixels: 64,
+    });
+    expect(recipe).not.toHaveProperty("integration");
+  });
+
   it("turns the super luminance off only when its checkbox is cleared", async () => {
     render(<App />);
     await reachRecipe();

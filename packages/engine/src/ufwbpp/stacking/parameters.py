@@ -485,6 +485,9 @@ class PipelineParameters:
         self.xisf_decode.validate()
         self.global_normalization.validate()
         self.proper_coaddition.validate()
+        if self.proper_coaddition.enabled and self.proper_coaddition.mode == "stable" and self.capture_drizzle_inputs:
+            raise ValueError("Stable coaddition cannot run with drizzle")
+
         seen_overrides: set[str] = set()
         for override in self.master_metadata_overrides:
             override.validate()

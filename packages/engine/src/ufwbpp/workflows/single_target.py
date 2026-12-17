@@ -40,7 +40,6 @@ from ..products.preview import render_auto_stretch_preview
 from ..solvers.base import SolverBackend, WcsValidation
 from ..stacking.parameters import ShiftField
 from ..stacking.integration import CalibrationError
-from ..stacking.proper_coaddition import PROPER_COADD_ALGORITHM_ID
 from .common import (
     _artifact_records,
     _emit,
@@ -778,17 +777,21 @@ def run_e2e_stages(
 
         proper_coadd_paths = dict(getattr(pipeline_result, "proper_coadd_paths", {}) or {})
         proper_coadd_record: dict[str, Any] = {"status": "NOT_REQUESTED"}
+        options = request.pipeline_parameters.proper_coaddition
+        if options.enabled and options.mode == "stable" and set(proper_coadd_paths) != set(solved_products):
+            raise E2EError("STABLE_MISSING", "the Stable products do not cover every solved filter")
         if proper_coadd_paths:
-            promoted_proper, proper_filters = _promote_proper_coadds(
+            _, proper_filters = _promote_proper_coadds(
                 proper_paths=proper_coadd_paths,
+                options=options,
                 solved_products=solved_products,
                 products_dir=products_dir,
                 staging=staging,
             )
             proper_coadd_record = {
                 "status": "PUBLISHED",
-                "algorithm": PROPER_COADD_ALGORITHM_ID,
-                "options": request.pipeline_parameters.proper_coaddition.serializable(),
+                "algorithm": options.algorithm_id,
+                "options": options.serializable(),
                 "additionalProduct": True,
                 "primaryProductUnchanged": True,
                 "filters": proper_filters,

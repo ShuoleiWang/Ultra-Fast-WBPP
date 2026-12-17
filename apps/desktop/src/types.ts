@@ -168,7 +168,9 @@ export const DRIZZLE_KERNELS: readonly DrizzleKernel[] = ["square", "circular", 
  * engine's robust IRLS combination is a recipe option only; it measured worse
  * than the default and is not offered here.)
  */
+export type CoadditionMode = "zogy" | "stable";
 export interface ProperCoadditionOptions {
+  mode?: CoadditionMode;
   enabled: true;
   outlierHandling: "reuse-rejection";
   apodizationPixels: number;
@@ -188,7 +190,7 @@ export interface ProjectRecipeOptions {
   solverRequired: true;
   calibrationWorkflow: "mono-standard-v1";
   /**
-   * Writes `details/runs/<target>/products/<FILTER>/<FILTER>.proper.fits` beside
+   * Writes a per-filter companion in details/runs and optionally a Stable set beside
    * each target's solved master; the project's masters are unchanged. Absent when off.
    */
   properCoaddition?: ProperCoadditionOptions;
