@@ -741,6 +741,12 @@ def _validate_request(request: ProjectE2ERequest) -> tuple[Path, Path, ProjectLa
     if not isinstance(request, ProjectE2ERequest):
         raise ProjectE2EError("PROJECT_REQUEST_INVALID", "request has the wrong type")
     layout = classify_project_layout(request.inventory)
+    coadd = request.e2e_request.pipeline_parameters.proper_coaddition
+    if layout.is_mosaic and coadd.enabled and coadd.mode == "stable":
+        raise ProjectE2EError(
+            "MOSAIC_PROPER_COADDITION_UNSUPPORTED",
+            "proper coaddition of mosaic panels is not supported",
+        )
     output = Path(request.output_directory).expanduser().resolve(strict=False)
     evidence = output.with_name(output.name + ".unsolved")
     for path, code in ((output, "OUTPUT_EXISTS"), (evidence, "FAILURE_OUTPUT_EXISTS")):
@@ -1598,7 +1604,7 @@ class _AlignedChannels(NamedTuple):
 
 
 class _ColorOutputs(NamedTuple):
-    preview_paths: list[Path]
+    mono_previews: dict[Path, str]
     color_result: ColorProductResult | None
     color_paths: dict[str, Path]
 
@@ -2216,6 +2222,79 @@ def _super_luminance_stage(run: _ProjectRun, final_sources: dict[str, tuple[str,
     return destination if record["status"] == "CREATED" else None
 
 
+def _stable_products(
+    run: _ProjectRun,
+    final_sources: dict[str, tuple[str, Path]],
+    final_quality: dict[str, dict[str, Any]],
+    aligned: _AlignedChannels,
+    provider: ReprojectProvider | None,
+) -> dict[str, tuple[Path, Path, str]]:
+    """Publish a separately verified Stable set on the ordinary project grid."""
+    options = run.request.e2e_request.pipeline_parameters.proper_coaddition
+    if not options.enabled or options.mode != "stable":
+        return {}
+    subruns = run.records["subruns"]
+    if len(subruns) != 1:
+        raise ProjectE2EError("STABLE_GRID_INVALID", "Stable requires a single target")
+    receipt = run.staging / subruns[0]["receipt"]
+    panel = json.loads(receipt.read_text(encoding="utf-8"))
+    group = panel.get("integration", {}).get("properCoaddition", {})
+    if group.get("status") != "PUBLISHED" or group.get("algorithm") != options.algorithm_id:
+        raise ProjectE2EError("STABLE_MISSING", "target did not publish the requested Stable coadd")
+    filters = group.get("filters")
+    if not isinstance(filters, dict):
+        raise ProjectE2EError("STABLE_MISSING", "target receipt is missing Stable channel identities")
+    sources: dict[str, tuple[str, Path]] = {}
+    for key, (name, master) in final_sources.items():
+        path = master.parent / f"{_safe_token(name)}.{options.suffix}.fits"
+        item = filters.get(name, {})
+        if (
+            not isinstance(item, dict)
+            or item.get("output") != path.relative_to(receipt.parent).as_posix()
+            or item.get("wcsSource") != master.relative_to(receipt.parent).as_posix()
+            or not path.is_file()
+            or item.get("sha256") != sha256_digest(path)
+        ):
+            raise ProjectE2EError("STABLE_IDENTITY_MISMATCH", f"Stable product for {name} failed verification")
+        sources[key] = (name, path)
+
+    directory = run.staging / "Stable"
+    directory.mkdir()
+    records: dict[str, Any] = {"algorithm": options.algorithm_id, "alignment": {}, "primaryProduct": False}
+    run.records["stable"] = records
+    secondary = replace(run, staging=directory, records=records)
+    channels = _align_channels(secondary, sources, final_quality, provider)
+    for entry in records["alignment"].values():
+        if entry["mode"] != "REPROJECTED_INDEPENDENT_SOLVE":
+            entry["wcsProvenance"] = "INHERITED_SAME_GRID"
+        entry["astrometryProvenance"] = {
+            "type": "PROPAGATED_VERIFIED",
+            "freshSolveOnThisPixelGrid": False,
+            "qualityAppliesTo": "ORDINARY_MASTER_WCS_INHERITED_BY_STABLE",
+        }
+    additional = dict(channels.mono_paths)
+    references = {key: key for key in additional}
+    luminance = _super_luminance_stage(secondary, sources, channels)
+    if luminance is not None:
+        additional["superL"] = luminance
+        references["superL"] = aligned.reference_key
+    previews = directory / "previews"
+    previews.mkdir()
+    products: dict[str, tuple[Path, Path, str]] = {}
+    for key, path in additional.items():
+        ref = references[key]
+        error, ref_shape, shape = _five_point_pixel_error(aligned.mono_paths[ref], path)
+        if ref_shape != shape or not math.isfinite(error) or error > 1e-6:
+            raise ProjectE2EError("STABLE_GRID_INVALID", f"{path.name} differs from its verified project grid")
+        preview = previews / f"{path.stem}.png"
+        args = run.request.e2e_request.pipeline_parameters
+        render_auto_stretch_preview(path, preview, max_long_edge=args.preview_max_long_edge,
+                                     max_memory_bytes=args.registration_memory_bytes)
+        name = SUPER_LUMINANCE_FILTER if key == "superL" else sources[key][0]
+        products[name] = (path, preview, ref)
+    return products
+
+
 def _render_previews_and_color(run: _ProjectRun, final_sources: dict[str, tuple[str, Path]], aligned: _AlignedChannels, color_builder: ColorBuilder, super_luminance: Path | None) -> _ColorOutputs:
     """Render the mono previews and, with R, G and B present, the colour
     products, whose luminance is L or, when the recipe asks and one was
@@ -2225,7 +2304,7 @@ def _render_previews_and_color(run: _ProjectRun, final_sources: dict[str, tuple[
     request, staging, details, records, project_progress = run.request, run.staging, run.details, run.records, run.project_progress
     preview_root = staging / "previews"
     preview_root.mkdir()
-    preview_paths: list[Path] = []
+    mono_previews: dict[Path, str] = {}
     previewed = [(final_sources[key][0], path) for key, path in sorted(mono_paths.items())]
     if super_luminance is not None:
         previewed.append((SUPER_LUMINANCE_FILTER, super_luminance))
@@ -2239,8 +2318,8 @@ def _render_previews_and_color(run: _ProjectRun, final_sources: dict[str, tuple[
             max_long_edge=request.e2e_request.pipeline_parameters.preview_max_long_edge,
             max_memory_bytes=request.e2e_request.pipeline_parameters.registration_memory_bytes,
         )
-        preview_paths.append(preview)
-        project_progress.phase("color", len(preview_paths), color_total, f"{name}: preview rendered")
+        mono_previews[preview] = name
+        project_progress.phase("color", len(mono_previews), color_total, f"{name}: preview rendered")
 
     color_result: ColorProductResult | None = None
     color_paths: dict[str, Path] = {}
@@ -2305,13 +2384,14 @@ def _render_previews_and_color(run: _ProjectRun, final_sources: dict[str, tuple[
         }
 
     project_progress.phase("color", color_total, color_total, "color and preview products created")
-    return _ColorOutputs(preview_paths, color_result, color_paths)
+    return _ColorOutputs(mono_previews, color_result, color_paths)
 
 
-def _verify_and_publish(run: _ProjectRun, panels_by_filter: dict[str, list[tuple[SciencePanel, Path]]], final_sources: dict[str, tuple[str, Path]], aligned: _AlignedChannels, color: _ColorOutputs, super_luminance: Path | None) -> ProjectE2EResult:
+def _verify_and_publish(run: _ProjectRun, panels_by_filter: dict[str, list[tuple[SciencePanel, Path]]], final_sources: dict[str, tuple[str, Path]], aligned: _AlignedChannels, color: _ColorOutputs, super_luminance: Path | None, stable: dict[str, tuple[Path, Path, str]]) -> ProjectE2EResult:
     """Verify sources and products, write the receipt and publish the project atomically."""
 
-    preview_paths, color_result, color_paths = color
+    mono_previews, color_result, color_paths = color
+    preview_paths = list(mono_previews)
     luminance_participated = color_result is not None and run.records["color"]["luminanceParticipated"]
     reference_key, reference_filter, mono_paths, output_quality, astrometry_provenance = aligned
     request, output, layout, sources, staging, records, passed, excluded, project_progress = run.request, run.output, run.layout, run.sources, run.staging, run.records, run.passed, run.excluded, run.project_progress
@@ -2346,6 +2426,7 @@ def _verify_and_publish(run: _ProjectRun, panels_by_filter: dict[str, list[tuple
                 else ()
             ),
             *preview_paths,
+            *(p for master, preview, _ in stable.values() for p in (master, preview)),
         ]
     )
     for key, path in sorted(mono_paths.items()):
@@ -2416,9 +2497,32 @@ def _verify_and_publish(run: _ProjectRun, panels_by_filter: dict[str, list[tuple
             "freshSolveOnRgbCube": False,
             "propagatedReferenceWcsVerified": True,
         }
-    for path in preview_paths:
-        final_artifacts.append(_artifact(path, staging, "MONO_PREVIEW_PNG", digests=final_digests))
+    for path, name in mono_previews.items():
+        preview_artifact = _artifact(path, staging, "MONO_PREVIEW_PNG", digests=final_digests)
+        if stable:
+            # The desktop pairs both sets of previews by channel and variant.
+            preview_artifact["filter"] = name
+        final_artifacts.append(preview_artifact)
 
+    for name, (path, preview, ref) in stable.items():
+        artifact = _artifact(path, staging, "SOLVED_MONO_FITS", digests=final_digests)
+        artifact.update(filter=name, variant="stable", primaryProduct=False)
+        artifact["astrometry"] = _astrometry_gui_evidence(path, output_quality[ref])
+        artifact["astrometryProvenance"] = {
+            "type": "PROPAGATED_VERIFIED", "freshSolveOnThisPixelGrid": False,
+            "referenceFilter": final_sources[ref][0],
+            "qualityAppliesTo": "ORDINARY_MASTER_WCS_INHERITED_BY_STABLE",
+        }
+        artifact["finalGate"] = {
+            "status": "PASS", "managedCatalogRequired": True,
+            "freshSolveOnThisPixelGrid": False, "propagatedReferenceWcsVerified": True,
+        }
+        final_artifacts.append(artifact)
+        preview_artifact = _artifact(preview, staging, "MONO_PREVIEW_PNG", digests=final_digests)
+        preview_artifact.update(filter=name, variant="stable", primaryProduct=False)
+        final_artifacts.append(preview_artifact)
+        product_paths.append(path)
+        preview_paths.append(preview)
     code = "PROJECT_COLOR_SUCCEEDED" if color_result is not None else "PROJECT_MONO_SUCCEEDED"
     receipt_core = {
         "schemaVersion": 1,
@@ -2608,9 +2712,10 @@ def run_project_e2e(
         else:
             final_sources, final_quality = _single_panel_products(run, panels_by_filter, panel_quality_by_path)
             aligned = _align_channels(run, final_sources, final_quality, reproject_provider)
+        stable = _stable_products(run, final_sources, final_quality, aligned, reproject_provider)
         super_luminance = _super_luminance_stage(run, final_sources, aligned)
         color = _render_previews_and_color(run, final_sources, aligned, color_builder, super_luminance)
-        return _verify_and_publish(run, panels_by_filter, final_sources, aligned, color, super_luminance)
+        return _verify_and_publish(run, panels_by_filter, final_sources, aligned, color, super_luminance, stable)
     except (ProjectE2EError, E2EError, ColorProductError, CalibrationError, OSError) as error:
         if not staging.exists():
             raise

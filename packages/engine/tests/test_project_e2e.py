@@ -1915,3 +1915,54 @@ def test_an_unlabelled_mosaic_is_split_into_panels_by_where_its_lights_point(tmp
         header["RA"], header["DEC"] = 339.27 + 0.001 * index, 34.41
         _write(single / "input" / f"light-{index}.fits", np.full((64, 64), 100, dtype=np.uint16), header)
     assert not classify_project_layout(inventory_project([single / "input"])).is_mosaic
+
+
+def test_stable_project_publishes_verified_comparisons_and_preserves_ordinary_products(tmp_path: Path) -> None:
+    from ufwbpp.stacking.proper_coaddition import ProperCoadditionParameters
+    from ufwbpp.workflows.products import _promote_proper_coadds
+
+    inventory, base = _single_target_project(tmp_path, ("R", "G", "B", "L"))
+    options = ProperCoadditionParameters(enabled=True, mode="stable")
+    base = replace(base, pipeline_parameters=replace(base.pipeline_parameters, proper_coaddition=options))
+    runner = FakePanelRunner(master_shape=(480, 480), stars=True)
+
+    def panels(request, **kwargs):
+        result = yield from runner(request, **kwargs)
+        root = Path(result.output_directory)
+        receipt = json.loads(Path(result.receipt_path).read_text(encoding="utf-8"))
+        solved = {fits.getheader(path)["FILTER"]: Path(path) for path in result.product_paths}
+        extra = {}
+        for name, source in solved.items():
+            path = root / f"{name}_stable.fits"
+            header = fits.Header({"FILTER": name, "OAFPCOAD": options.algorithm_id})
+            fits.writeto(path, fits.getdata(source) + 3.0, header)
+            extra[name] = str(path)
+        _, records = _promote_proper_coadds(proper_paths=extra, options=options, solved_products=solved,
+                                            products_dir=root / "products", staging=root)
+        receipt["integration"] = {"properCoaddition": {"status": "PUBLISHED", "algorithm": options.algorithm_id, "filters": records}}
+        Path(result.receipt_path).write_text(json.dumps(receipt), encoding="utf-8")
+        return result
+
+    result = run_project_e2e(
+        ProjectE2ERequest(inventory, base, base.output_directory),
+        solver_backends=(ManagedCopySolver(),), panel_runner=panels,
+        reproject_provider=FakeReproject().provider(),
+    )
+    assert result.success, (result.code, result.message)
+    root = Path(result.output_directory)
+    receipt = json.loads(Path(result.receipt_path).read_text(encoding="utf-8"))
+    assert receipt["execution"]["stable"]["superLuminance"]["status"] == "CREATED"
+    artifacts = {a["relativePath"]: a for a in receipt["finalProducts"]["guiArtifacts"]}
+    for name in ("L", "R", "G", "B", "SuperL"):
+        for prefix, variant in (("", None), ("Stable/", "stable")):
+            image = artifacts[f"{prefix}{name}.fits"]
+            preview = artifacts[f"{prefix}previews/{name}.png"]
+            assert image.get("variant") == preview.get("variant") == variant
+            assert image["filter"] == preview["filter"] == name
+        master = root / f"{name}.fits"
+        companion = root / "Stable" / master.name
+        assert fits.getheader(companion)["OAFPCOAD"] == options.algorithm_id
+        assert fits.getheader(companion)["CRVAL1"] == fits.getheader(master)["CRVAL1"]
+        assert "OAFPCOAD" not in fits.getheader(master)
+        if name != "SuperL":
+            np.testing.assert_allclose(fits.getdata(companion), fits.getdata(master) + 3.0)

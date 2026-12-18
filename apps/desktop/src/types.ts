@@ -162,18 +162,15 @@ export type DrizzleScale = 1 | 2 | 3 | 4;
 export type DrizzleKernel = "square" | "circular" | "gaussian" | "point";
 export const DRIZZLE_SCALES: readonly DrizzleScale[] = [1, 2, 3, 4];
 export const DRIZZLE_KERNELS: readonly DrizzleKernel[] = ["square", "circular", "gaussian", "point"];
-/**
- * Proper coaddition, opt-in per session. It is optional in the recipe: a run
- * that leaves it off sends exactly the recipe it sent before it existed. (The
- * engine's robust IRLS combination is a recipe option only; it measured worse
- * than the default and is not offered here.)
- */
+/** Only extra products have a wire mode. Standard runs omit properCoaddition entirely. */
+export type CoadditionMode = "zogy" | "stable";
 export interface ProperCoadditionOptions {
+  mode?: CoadditionMode;
   enabled: true;
   outlierHandling: "reuse-rejection";
   apodizationPixels: number;
 }
-/** The engine's defaults for the extra product; the checkbox only turns them on. */
+/** Omit mode for ZOGY to preserve the original recipe digest. */
 export const PROPER_COADDITION_REQUEST: ProperCoadditionOptions = {
   enabled: true,
   outlierHandling: "reuse-rejection",
@@ -188,7 +185,7 @@ export interface ProjectRecipeOptions {
   solverRequired: true;
   calibrationWorkflow: "mono-standard-v1";
   /**
-   * Writes `details/runs/<target>/products/<FILTER>/<FILTER>.proper.fits` beside
+   * Writes a per-filter companion in details/runs and optionally a Stable set beside
    * each target's solved master; the project's masters are unchanged. Absent when off.
    */
   properCoaddition?: ProperCoadditionOptions;

@@ -92,7 +92,13 @@ function DropShrinkField({
   );
 }
 
-/** Output path entry, the advanced options with solver setup, and what still blocks a start. */
+const STACKING_OUTPUTS = [
+  [undefined, "coadditionStandard"],
+  ["stable", "coadditionStable"],
+  ["zogy", "coadditionZogy"],
+] as const;
+
+/** Stacking output, output path, solver setup and what still blocks a start. */
 export function LaunchSettings({
   mode,
   workflow,
@@ -109,6 +115,33 @@ export function LaunchSettings({
   return (
     <div className="stack" style={{ padding: 0 }}>
       <div className="panel">
+        <div className="panel-body">
+          <div
+            className="row-actions"
+            role="radiogroup"
+            aria-labelledby="coaddition-title"
+            aria-describedby="coaddition-hint"
+          >
+            <strong id="coaddition-title">{t("coadditionMode")}</strong>
+            {STACKING_OUTPUTS.map(([mode, label]) => (
+              <label key={label}>
+                <input
+                  type="radio"
+                  name="stacking-output"
+                  checked={workflow.coadditionMode === mode}
+                  disabled={workflow.runNavigationLocked || workflow.drizzleEnabled}
+                  onChange={() => workflow.setCoadditionMode(mode)}
+                />
+                {t(label)}
+              </label>
+            ))}
+          </div>
+          <p className="hint" id="coaddition-hint" aria-live="polite">
+            {workflow.drizzleEnabled
+              ? t("properCoadditionDrizzle")
+              : t(`coadditionHint_${workflow.coadditionMode ?? "standard"}` as const)}
+          </p>
+        </div>
         {workflow.nativeRuntime && (
           <details className="disclosure">
             <summary>
@@ -217,29 +250,6 @@ export function LaunchSettings({
                 />
               </div>
             )}
-            <section className="panel" aria-labelledby="advanced-algorithms-title">
-              <div className="panel-heading">
-                <span id="advanced-algorithms-title">{t("advancedAlgorithms")}</span>
-                <small>{t("advancedAlgorithmsBadge")}</small>
-              </div>
-              <div className="panel-body">
-                <p className="hint">{t("advancedAlgorithmsHint")}</p>
-                <label
-                  className={`toggle ${workflow.properCoadditionEnabled && !workflow.drizzleEnabled ? "enabled" : ""}`}
-                >
-                  <input
-                    type="checkbox"
-                    checked={workflow.properCoadditionEnabled && !workflow.drizzleEnabled}
-                    disabled={workflow.runNavigationLocked || workflow.drizzleEnabled}
-                    onChange={(event) => workflow.setProperCoadditionEnabled(event.target.checked)}
-                  />
-                  <span>
-                    <strong>{t("properCoaddition")}</strong>
-                    <small>{workflow.drizzleEnabled ? t("properCoadditionDrizzle") : t("properCoadditionHint")}</small>
-                  </span>
-                </label>
-              </div>
-            </section>
             <section className="panel" aria-labelledby="solver-title">
               <div className="panel-heading">
                 <span id="solver-title">{t("solverSetup")}</span>

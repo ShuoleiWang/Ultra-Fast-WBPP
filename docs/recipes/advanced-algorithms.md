@@ -1,8 +1,6 @@
 # Advanced algorithms (opt-in)
 
-Two algorithms that are **off by default** and that a recipe has to ask for by name: ZOGY proper coaddition, which adds one more product per filter, and a robust IRLS combination, which changes how the ordinary master's accepted samples are averaged. A recipe that mentions neither is the recipe of every earlier release, digest included, and produces byte-identical masters.
-
-Neither is a replacement for the default path. The ordinary rejection/integration master stays the primary product of every run. The last section covers a third opt-in choice: whether a project's LRGB product takes the super luminance as its luminance.
+The ordinary rejection and integration master remains the primary product. The optional coaddition modes add a comparison product. The robust IRLS option changes how the ordinary master's accepted samples are averaged. These options are off by default. A separate choice controls whether the project's LRGB image uses the super luminance.
 
 ## Proper coaddition (Zackay & Ofek 2017)
 
@@ -59,6 +57,41 @@ Header cards: `OAFPCOAD` (algorithm id), `OAFPCFR` (`F_R`), `OAFPCFWH` (the coad
 ### How to judge it
 
 The standard master evaluator compares two images that are supposed to share a PSF; the proper coadd deliberately does not. Read its noise and photometry families, and read its PSF family as a description, not a verdict. The number that matters for this product is point-source SNR at a fixed aperture and the background noise, measured on the same stars in both images — with the noise measured where it is not assumed white (the scatter of empty apertures and of single background pixels). Registered frames carry noise correlated by the resampling, the ordinary master inherits it, and the coadd partly whitens it, so a sigma from adjacent-pixel differences favours the coadd.
+
+## Stable local PSF coaddition
+
+On the import or screening page, select **Standard + Stable (experimental)** under **Stacking output**. The default **Standard** omits `properCoaddition` from the recipe. For a recipe file, add the following block to request Stable.
+
+```json
+{
+  "properCoaddition": {
+    "enabled": true,
+    "mode": "stable",
+    "outlierHandling": "reuse-rejection",
+    "apodizationPixels": 64
+  }
+}
+```
+
+Omitting `mode` selects `zogy` and preserves the earlier serialization. Stable requires a single target, no drizzle and rejection reuse. The CPU implementation needs a known input scale, adequate memory and at least eight usable isolated stars per Light. It stops if it cannot measure a PSF. The two modes are mutually exclusive.
+
+A single-target run adds `products/<FILTER>/<FILTER>.stable.fits` with the verified master WCS on the same grid (`OAFWCS=INHERITED`). Project runs also publish `Stable/<FILTER>.fits`, previews and a separately evaluated `Stable/SuperL.fits` when eligible. The project checks hashes and grid agreement. Ordinary RGB/LRGB still uses the ordinary channels. The target receipt records the algorithm `stable-local-psf-v1`, per-Light star counts and noise, the tile PSF range and the fraction of the field protected.
+
+### What Stable computes
+
+Stable starts with the ordinary registered, normalized Lights. Registration already accounts for the subpixel offsets. Rejected samples take the primary master's value and regional weights attenuate the residual from that master. After sky subtraction, each overlapping tile uses a unit-flux PSF measured from recentered stellar stamps in each Light. The star weights decrease with distance from the tile centre. For image and PSF Fourier transforms `D` and `P`, use the following weighted averages over Lights.
+
+```
+sigma = 0.65 sigma_tile + 0.35 sigma_frame
+w     = 1 / sigma²
+V     = sum(w |P|²) / sum(w)
+A     = sum(w conj(P) D) / sum(w)
+R     = A sqrt(V) (1 + eps²) G(f) / (V + eps²)
+```
+
+Here `eps = 0.0015`. The fixed radial response `G` in [stable.py](../../packages/engine/src/ufwbpp/stacking/stable.py) has unit gain at zero frequency and cuts off at 0.37 cycles per registered pixel. There is no fitted scene prior. Cosine weights blend overlapping tiles. After restoring the sky, the output fades back to the ordinary master at crop boundaries, incomplete coverage and bright cores.
+
+This is a band-limited image on the existing pixel grid. The protection blend changes the effective PSF across the field. Resampling and filtering correlate the noise. The reported tile widths describe the model before blending. They cannot establish the reality of a feature or supply a per-pixel uncertainty. Check fluxes, blank apertures at the relevant radii and independent exposure subsets before interpreting faint structure. See the [single-field measurements](../validation-matrix.md#stable-local-psf-coaddition).
 
 ## Robust IRLS combination
 
@@ -118,4 +151,4 @@ The option only decides whether the colour product uses it; an RGB-only project 
 
 ## Notes
 
-No opt-in option above is enabled by any built-in contract. The desktop offers proper coaddition as a checkbox under advanced options, beside the super luminance's (checked by default); IRLS and the LRGB luminance are recipe options only, IRLS because it measured worse than the default. Leave them off unless you are measuring the difference: the default path is the one with retained real-data acceptance.
+**Standard + ZOGY** and **Standard + Stable** are mutually exclusive. Drizzle disables both. Clearing the project resets the choice to **Standard**. IRLS and the choice of LRGB luminance are recipe options only. Super luminance itself is on by default.

@@ -23,7 +23,7 @@ from .lights import _RegisteredLights
 from .metal_integration import MetalIntegrationError, NativeMetalExecutor, integrate_registered_group
 from .normalization import StellarScaleHint, fit_registered_group_global_normalization
 from .parameters import OUTPUT_STATE, OutputGrid, PipelineParameters
-from .proper_coaddition import PROPER_COADD_ALGORITHM_ID, proper_coadd_group
+from .proper_coaddition import proper_coadd_group
 from .records import _integration_record, _safe_token
 from .run_plan import _RunLedger, _RunPlan, _StagingDirs
 
@@ -590,7 +590,7 @@ def _integrate_group(
     proper_light: Path | None = None
     if proper.enabled:
         proper_started = time.perf_counter()
-        proper_full = dirs.work / f"proper_{token}.fits"
+        proper_full = dirs.work / f"{proper.suffix}_{token}.fits"
         # After global normalization every frame carries the reference's
         # photometric scale, so the model's per-frame flux scale is the same
         # constant for all of them: the transparency difference has moved
@@ -626,12 +626,13 @@ def _integrate_group(
                 **domain_metadata,
             },
             parameters=proper,
+            crop=crop,
             division_floor=parameters.integration.division_floor,
             max_memory_bytes=parameters.integration.max_memory_bytes,
             workers=max(1, execution_tuning.cpu_workers),
             durable=False,
         )
-        proper_light = dirs.masters / f"proper_light_{token}.fits"
+        proper_light = dirs.masters / f"{proper.suffix}_light_{token}.fits"
         proper_statistics, proper_sha256 = _crop_fits(
             proper_full,
             proper_light,
@@ -646,7 +647,7 @@ def _integrate_group(
                 "OAFCROP": "AUTO" if parameters.auto_crop else "NONE",
                 "OAFNFRM": len(paths),
                 "OAFNORM": normalization_method,
-                "OAFPCOAD": PROPER_COADD_ALGORITHM_ID,
+                "OAFPCOAD": proper.algorithm_id,
                 "OAFPCFR": proper_result.flux_scale_norm,
                 "OAFPCFWH": proper_result.coadd_fwhm_pixels,
                 "OAFPCSKY": proper_result.sky_added,
@@ -664,7 +665,7 @@ def _integrate_group(
             "MASTER_LIGHT_PROPER_COADD_UNSOLVED",
             statistics=proper_statistics,
             sha256=proper_sha256,
-            details={"filter": group_name, "algorithm": PROPER_COADD_ALGORITHM_ID},
+            details={"filter": group_name, "algorithm": proper.algorithm_id},
         )
         remove_file(proper_full)
         proper_record = {
@@ -672,11 +673,10 @@ def _integrate_group(
             "outputPath": str(proper_light.relative_to(dirs.root)),
             "uncroppedSha256": proper_result.output_sha256,
             "croppedSha256": proper_sha256,
+            **({"outputSha256": proper_sha256} if proper.mode == "stable" else {}),
             "fluxScaleSource": flux_scale_source,
-            # Region weight maps scale samples in the ordinary weighted mean;
-            # the transform has no per-sample weight, so a group that uses
-            # them coadds unweighted and the receipt says so.
-            "regionWeightMapsApplied": False,
+            # Stable attenuates residuals in dimmed regions before the transform.
+            "regionWeightMapsApplied": bool(region_mapped_lights) and proper.mode == "stable",
             "regionWeightMapFrames": len(region_mapped_lights),
             "statistics": proper_statistics.serializable(),
             "primaryProduct": False,

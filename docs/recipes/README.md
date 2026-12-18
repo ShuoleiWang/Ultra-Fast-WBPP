@@ -29,8 +29,8 @@ Everything else follows from the inputs or from a recipe field; none of it is a 
 
 ## Opt-in extras
 
-[Advanced algorithms](advanced-algorithms.md) covers two options a recipe must turn on: ZOGY proper coaddition, which adds one more product per filter next to the ordinary master, and the robust IRLS combination of the accepted samples. Both are off by default and a recipe that omits them is unchanged, digest included. It also describes `SuperL.fits`, the super luminance every project with two or more qualifying broadband channels publishes beside them unless `superLuminance.enabled` is false, and `color.luminance`, which makes it the LRGB product's luminance.
+[Advanced algorithms](advanced-algorithms.md) describes optional comparison images (ZOGY or Stable) and the robust IRLS combination of accepted samples. These options are off by default and a recipe that omits them is unchanged, digest included. It also describes `SuperL.fits`, the super luminance every project with two or more qualifying broadband channels publishes beside them unless `superLuminance.enabled` is false, and `color.luminance`, which makes it the LRGB product's luminance.
 
-The desktop does not choose a recipe from metadata: it always builds a `mono-standard-v1` recipe from its advanced options (drizzle, proper coaddition, super luminance). Any change produces a new canonical recipe digest and invalidates only affected downstream artifacts.
+The desktop builds a `mono-standard-v1` recipe from **Stacking output** and the advanced options for drizzle and super luminance. Any change produces a new canonical recipe digest and invalidates only affected downstream artifacts.
 
 For the complete product sequence, return to the [main README](../../README.md); a [Simplified Chinese quick start](../README.zh-CN.md) is also available, and the [documentation index](../README.md) maps every page.

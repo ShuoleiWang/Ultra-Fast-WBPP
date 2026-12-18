@@ -19,10 +19,15 @@ import {
 const MASTER_KINDS: OutputArtifactKind[] = ["SOLVED_MONO_FITS", "LINEAR_RGB_FITS", "MASTER"];
 const PREVIEW_KINDS: OutputArtifactKind[] = ["MONO_PREVIEW_PNG", "RGB_PREVIEW_PNG_16", "PREVIEW"];
 
+function isStable(artifact: OutputArtifact): boolean {
+  return artifact.receipt?.relativePath.startsWith("Stable/") ?? false;
+}
+
 function previewFor(artifact: OutputArtifact, artifacts: OutputArtifact[], native: boolean): string | undefined {
   const match = artifacts.find(
     (candidate) =>
       PREVIEW_KINDS.includes(candidate.kind) &&
+      isStable(candidate) === isStable(artifact) &&
       (candidate.filter ?? "") === (artifact.filter ?? "") &&
       (candidate.target ?? "") === (artifact.target ?? ""),
   );

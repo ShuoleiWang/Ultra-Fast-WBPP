@@ -345,6 +345,9 @@ pub(super) fn project_request_json(
                 "outlierHandling": coaddition.outlier_handling,
                 "apodizationPixels": coaddition.apodization_pixels,
             });
+            if coaddition.mode == super::CoadditionMode::Stable {
+                payload["recipe"]["properCoaddition"]["mode"] = serde_json::json!("stable");
+            }
         }
     }
     if !request.recipe.super_luminance {

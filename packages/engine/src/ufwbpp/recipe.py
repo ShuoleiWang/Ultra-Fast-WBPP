@@ -9,6 +9,7 @@ from typing import Any, Mapping
 from .calibration.policy import STRICT, WORKFLOWS
 from .selection.parameters import SelectionParameters
 from .stacking.integration import COMBINATIONS, DEFAULT_COMBINATION
+from .stacking.proper_coaddition import COADD_MODES, DEFAULT_COADD_MODE
 
 
 # The luminance of the LRGB product: the L channel or the super luminance.
@@ -405,7 +406,7 @@ class DrizzleRecipe:
 
 @dataclass(frozen=True, slots=True)
 class ProperCoadditionRecipe:
-    """The optional ``properCoaddition`` block: ZOGY coaddition, default off.
+    """The optional ``properCoaddition`` block for an extra PSF coadd, off by default.
 
     Produces one additional linear product per filter; the ordinary
     rejection/integration master stays the primary product and is untouched.
@@ -414,21 +415,27 @@ class ProperCoadditionRecipe:
     enabled: bool = False
     outlier_handling: str = "reuse-rejection"
     apodization_pixels: int = 64
+    mode: str = DEFAULT_COADD_MODE
 
     @classmethod
     def from_dict(cls, raw: Any) -> ProperCoadditionRecipe:
         value = _mapping(raw, "properCoaddition")
         _unknown(
-            value, {"enabled", "outlierHandling", "apodizationPixels"}, "properCoaddition"
+            value, {"enabled", "outlierHandling", "apodizationPixels", "mode"}, "properCoaddition"
         )
         enabled = value.get("enabled", False)
         if not isinstance(enabled, bool):
             raise RecipeError("properCoaddition.enabled must be boolean")
         outlier_handling = value.get("outlierHandling", "reuse-rejection")
-        if outlier_handling not in {"reuse-rejection", "none"}:
+        if outlier_handling not in ("reuse-rejection", "none"):
             raise RecipeError(
                 "properCoaddition.outlierHandling must be reuse-rejection or none"
             )
+        mode = value.get("mode", DEFAULT_COADD_MODE)
+        if mode not in COADD_MODES:
+            raise RecipeError("properCoaddition.mode must be zogy or stable")
+        if mode == "stable" and outlier_handling != "reuse-rejection":
+            raise RecipeError("Stable coaddition requires outlierHandling=reuse-rejection")
         apodization = value.get("apodizationPixels", 64)
         if (
             isinstance(apodization, bool)
@@ -442,6 +449,7 @@ class ProperCoadditionRecipe:
             enabled=enabled,
             outlier_handling=outlier_handling,
             apodization_pixels=apodization,
+            mode=mode,
         )
 
     def serializable(self) -> dict[str, Any]:
@@ -449,6 +457,7 @@ class ProperCoadditionRecipe:
             "enabled": self.enabled,
             "outlierHandling": self.outlier_handling,
             "apodizationPixels": self.apodization_pixels,
+            **({"mode": self.mode} if self.mode != DEFAULT_COADD_MODE else {}),
         }
 
 

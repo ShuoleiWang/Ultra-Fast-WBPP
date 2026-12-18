@@ -41,7 +41,7 @@ import type {
   StageProgress,
   WorkflowStep,
 } from "./types";
-import { PROPER_COADDITION_REQUEST } from "./types";
+import { type CoadditionMode, PROPER_COADDITION_REQUEST } from "./types";
 
 import {
   CONTENT_DIGEST,
@@ -175,10 +175,9 @@ export function useWorkflow(t: Translator) {
   const [drizzleScale, setDrizzleScale] = useState<DrizzleScale>(2);
   const [drizzleDropShrink, setDrizzleDropShrink] = useState(0.9);
   const [drizzleKernel, setDrizzleKernel] = useState<DrizzleKernel>("square");
-  // Proper coaddition, opt-in per session and off by default: while it is off
-  // the recipe below is byte-for-byte the recipe sent before it existed. The
-  // extra product never replaces the master.
-  const [properCoadditionEnabled, setProperCoadditionEnabled] = useState(false);
+  const [selectedCoaddition, setCoadditionMode] = useState<CoadditionMode>();
+  // Drizzle has no same-grid master to supply a WCS. Keep the displayed and submitted choices in sync.
+  const coadditionMode = drizzleEnabled ? undefined : selectedCoaddition;
   const [superLuminanceEnabled, setSuperLuminanceEnabled] = useState(true);
   const [catalogList, setCatalogList] = useState<CatalogListResponse>();
   const [catalogDoctor, setCatalogDoctor] = useState<CatalogDoctorResponse>();
@@ -790,6 +789,7 @@ export function useWorkflow(t: Translator) {
     pendingTerminalRef.current = undefined;
     namedByLightsRef.current = false;
     setSources(emptySources());
+    setCoadditionMode(undefined);
     setAssets([]);
     setMasterOverrides([]);
     setGate({ pass: 0, review: 0, hardFail: 0 });
@@ -1139,10 +1139,14 @@ export function useWorkflow(t: Translator) {
           drizzleKernel,
           solverRequired: true,
           calibrationWorkflow: "mono-standard-v1",
-          // The engine refuses proper coaddition together with drizzle (the
-          // drizzled master lives on a finer grid, so the coadd has no
-          // same-grid solved master to inherit a verified WCS from).
-          ...(properCoadditionEnabled && !drizzleEnabled ? { properCoaddition: PROPER_COADDITION_REQUEST } : {}),
+          ...(coadditionMode
+            ? {
+                properCoaddition:
+                  coadditionMode === "stable"
+                    ? { ...PROPER_COADDITION_REQUEST, mode: coadditionMode }
+                    : PROPER_COADDITION_REQUEST,
+              }
+            : {}),
           ...(superLuminanceEnabled ? {} : { superLuminance: false as const }),
           // Present only when the engine screens, so a Blink run sends the
           // recipe it sent before automatic screening existed.
@@ -1519,8 +1523,8 @@ export function useWorkflow(t: Translator) {
     setDrizzleDropShrink,
     drizzleKernel,
     setDrizzleKernel,
-    properCoadditionEnabled,
-    setProperCoadditionEnabled,
+    coadditionMode,
+    setCoadditionMode,
     superLuminanceEnabled,
     setSuperLuminanceEnabled,
     automaticScreening,

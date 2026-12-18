@@ -192,9 +192,19 @@ pub(crate) struct UiRecipeOptions {
     super_luminance: bool,
 }
 
+#[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum CoadditionMode {
+    #[default]
+    Zogy,
+    Stable,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct UiProperCoaddition {
+    #[serde(default)]
+    pub(crate) mode: CoadditionMode,
     pub(crate) enabled: bool,
     #[serde(default = "default_outlier_handling")]
     pub(crate) outlier_handling: String,
@@ -224,6 +234,11 @@ pub(crate) fn validate_advanced_algorithms(recipe: &UiRecipeOptions) -> Result<(
                 return Err(
                     "proper coaddition outlier handling must be reuse-rejection or none".to_owned(),
                 );
+            }
+            if coaddition.mode == CoadditionMode::Stable
+                && coaddition.outlier_handling != "reuse-rejection"
+            {
+                return Err("Stable coaddition requires reuse-rejection".to_owned());
             }
             if coaddition.apodization_pixels > 512 {
                 return Err(

@@ -525,7 +525,7 @@ describe("native product workflow", () => {
     render(<App />);
     await reachRecipe();
     await userEvent.click(screen.getByText("高级选项与解算器设置"));
-    expect(screen.getByRole("checkbox", { name: /Proper coaddition/ })).not.toBeChecked();
+    expect(screen.getByRole("radio", { name: "常规叠加（默认）" })).toBeChecked();
     // The super luminance is made by default, without a key in the recipe.
     expect(screen.getByRole("checkbox", { name: /SuperL/ })).toBeChecked();
     // The engine's IRLS combination measured worse than the default and is not offered.
@@ -548,17 +548,30 @@ describe("native product workflow", () => {
   it("adds only the proper-coaddition block when that extra product is opted into", async () => {
     render(<App />);
     await reachRecipe();
-    await userEvent.click(screen.getByText("高级选项与解算器设置"));
-    const properCoaddition = screen.getByRole("checkbox", { name: /Proper coaddition/ });
-    // The extra product is not listed with the project's masters, so the hint
-    // says where it is written.
-    expect(properCoaddition.closest("label")).toHaveTextContent("details/runs/");
-    await userEvent.click(properCoaddition);
+    await userEvent.click(screen.getByRole("radio", { name: /ZOGY/ }));
+    expect(screen.getByRole("radiogroup", { name: "叠加输出" })).toHaveAccessibleDescription(/details\/runs\//);
     await userEvent.click(screen.getByRole("button", { name: "选择输出文件夹" }));
     await userEvent.click(screen.getByRole("button", { name: /开始处理/ }));
     const recipe = native.startRun.mock.calls[0][0].recipe;
     expect(recipe.properCoaddition).toEqual({
       enabled: true,
+      outlierHandling: "reuse-rejection",
+      apodizationPixels: 64,
+    });
+    expect(recipe).not.toHaveProperty("integration");
+  });
+
+  it("passes Stable explicitly while preserving the ordinary integration recipe", async () => {
+    render(<App />);
+    await reachRecipe();
+    await userEvent.click(screen.getByRole("radio", { name: /Stable/ }));
+    expect(screen.getByText(/Stable\/ 中另存/)).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "选择输出文件夹" }));
+    await userEvent.click(screen.getByRole("button", { name: /开始处理/ }));
+    const { recipe } = native.startRun.mock.calls[0][0];
+    expect(recipe.properCoaddition).toEqual({
+      enabled: true,
+      mode: "stable",
       outlierHandling: "reuse-rejection",
       apodizationPixels: 64,
     });
@@ -578,12 +591,12 @@ describe("native product workflow", () => {
   it("never sends proper coaddition together with drizzle, which the engine refuses", async () => {
     render(<App />);
     await reachRecipe();
+    await userEvent.click(screen.getByRole("radio", { name: /Stable/ }));
     await userEvent.click(screen.getByText("高级选项与解算器设置"));
-    await userEvent.click(screen.getByRole("checkbox", { name: /Proper coaddition/ }));
     await userEvent.click(screen.getByRole("checkbox", { name: /^Drizzle/ }));
-    const properCoaddition = screen.getByRole("checkbox", { name: /Proper coaddition/ });
-    expect(properCoaddition).toBeDisabled();
-    expect(properCoaddition).not.toBeChecked();
+    expect(screen.getByRole("radio", { name: /Stable/ })).toBeDisabled();
+    expect(screen.getByRole("radio", { name: /ZOGY/ })).toBeDisabled();
+    expect(screen.getByRole("radio", { name: /常规叠加/ })).toBeChecked();
     await userEvent.click(screen.getByRole("button", { name: "选择输出文件夹" }));
     await userEvent.click(screen.getByRole("button", { name: /开始处理/ }));
     const recipe = native.startRun.mock.calls[0][0].recipe;
@@ -1261,9 +1274,21 @@ describe("automatic screening", () => {
     expect(native.blinkMeasure).not.toHaveBeenCalled();
     const request = native.startRun.mock.calls[0][0];
     expect(request.recipe.automaticScreening).toBe(true);
+    expect(request.recipe).not.toHaveProperty("properCoaddition");
     expect(request).not.toHaveProperty("selection");
     expect(request).not.toHaveProperty("blinkReview");
     expect(request.reviewSelections).toEqual([]);
+  });
+
+  it("can switch back from Stable on import without adding a coaddition block", async () => {
+    await importLights();
+    const standard = screen.getByRole("radio", { name: /常规叠加/ });
+    expect(standard).toBeChecked();
+    await userEvent.click(screen.getByRole("radio", { name: /Stable/ }));
+    expect(standard).not.toBeChecked();
+    await userEvent.click(standard);
+    await userEvent.click(screen.getByRole("button", { name: /开始处理/ }));
+    expect(native.startRun.mock.calls[0][0].recipe).not.toHaveProperty("properCoaddition");
   });
 
   it("returns to the Blink review when unchecked, and remembers the choice", async () => {
@@ -1494,6 +1519,45 @@ describe("result previews", () => {
     expect(cards[0].querySelector(".shot img")).toHaveAttribute("src", monoPreview);
     expect(cards[1].querySelector(".shot img")).toHaveAttribute("src", rgbPreview);
     expect(screen.getByRole("button", { name: "显示输出：NGC7331_2026-09-21_2210" })).toBeEnabled();
+  });
+
+  it("pairs ordinary and Stable masters with their own previews for the same filter", async () => {
+    render(<App />);
+    await reachRun();
+    const stable = {
+      ...solvedArtifact,
+      name: "Stable/R.fits",
+      path: "/result/Stable/R.fits",
+      receipt: { ...solvedArtifact.receipt, artifactId: "stable-r", relativePath: "Stable/R.fits" },
+    };
+    const preview = (prefix: string, data: string) => ({
+      kind: "MONO_PREVIEW_PNG" as const,
+      name: prefix + "R.png",
+      path: "/result/" + prefix + "previews/R.png",
+      detail: "mono",
+      filter: solvedArtifact.filter,
+      target: solvedArtifact.target,
+      previewDataUrl: data,
+      receipt: {
+        artifactId: prefix + "preview",
+        relativePath: prefix + "previews/R.png",
+        sha256: "b".repeat(64),
+        sizeBytes: 1,
+      },
+    });
+    const primary = "data:image/png;base64,QQ==";
+    const secondary = "data:image/png;base64,Qg==";
+    await act(async () =>
+      native.handlers?.onComplete({
+        jobId: "run-native-1",
+        outputDirectory: "/result",
+        artifacts: [solvedArtifact, stable, preview("Stable/", secondary), preview("", primary)],
+        gate: { decision: "ready", checks: readyChecks },
+      }),
+    );
+    await screen.findByText(/最终校验 · 天文定位完成/);
+    const images = [...document.querySelectorAll(".card .shot img")];
+    expect(images.map((image) => image.getAttribute("src"))).toEqual([primary, secondary]);
   });
 
   it("falls back to no preview when the controller carried none and the asset protocol is unavailable", async () => {
