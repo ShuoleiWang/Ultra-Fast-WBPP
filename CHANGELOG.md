@@ -6,7 +6,7 @@ All notable changes are documented here. The format follows Keep a Changelog and
 
 ### Optional Stable coaddition for single targets
 
-- Added an experimental [Stable mode](docs/recipes/advanced-algorithms.md#stable-local-psf-coaddition) to the desktop and recipes. It measures local stellar profiles on registered Lights and writes separate filter images, eligible SuperL and previews under `Stable/`. Existing proper coaddition recipes keep ZOGY. The primary images and colour workflow stay unchanged.
+- Added an experimental [Stable mode](docs/recipes/advanced-algorithms.md#stable-local-psf-coaddition) to the desktop and recipes. **Stacking output** on the import and screening pages defaults to **Standard** and offers Stable and ZOGY as extra products. Stable measures local stellar profiles on registered Lights and writes separate filter images, eligible SuperL and previews under `Stable/`. Existing proper coaddition recipes keep ZOGY. The primary images and colour workflow stay unchanged.
 
 ### The sky response no longer adds light round bright objects
 

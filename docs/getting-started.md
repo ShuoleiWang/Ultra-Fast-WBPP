@@ -76,7 +76,9 @@ The flags, thresholds and the reference-frame rule are documented in [blink scre
 
 ## 5. Process
 
-**Start processing** becomes available when the solver is ready and an output folder is chosen, and, with automatic screening unchecked, when every Light has been reviewed and every channel confirmed; until then the launch bar lists what is missing. The defaults are the recommended settings. Under *Advanced options and solver setup* you can turn on drizzle (1×–4×), turn off the super luminance, or enable the opt-in algorithms.
+**Start processing** becomes available when the solver is ready and an output folder is chosen. With automatic screening unchecked, review every Light and confirm each channel first. The launch bar lists any missing steps.
+
+Under **Stacking output**, keep **Standard** for the usual workflow or choose an [extra comparison stack](recipes/advanced-algorithms.md) for a single target. **Advanced options and solver setup** lets you turn on drizzle (1×–4×) or turn off super luminance.
 
 The run re-measures every Light, applies automatic screening or exactly your Blink decisions, builds or reuses the calibration masters, registers, normalizes, integrates with robust rejection, plate-solves each channel and verifies the solutions. Progress is live per stage. On an M3 Pro, 61 Lights of 26 MP over four filters take about 76 s; the same project on a Ryzen 7 5800H laptop takes 4.5 minutes.
 

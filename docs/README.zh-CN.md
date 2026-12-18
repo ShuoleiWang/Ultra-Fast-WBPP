@@ -81,7 +81,7 @@ WBPP 的耗时是对相同输入、其默认流程的一次测量；两者的处
 
 截图由 [`apps/desktop/scripts/screenshots.py`](../apps/desktop/scripts/screenshots.py) 从应用自带的带标注浏览器演示渲染；其中的数字是界面占位值，不是测量结果。逐步上手指南和常见问题见 [getting-started.zh-CN.md](getting-started.zh-CN.md)。
 
-单目标项目还可以在高级选项中开启 Proper coaddition，选择 [Stable 分区 PSF 模式](recipes/advanced-algorithms.md#stable-local-psf-coaddition)。额外的线性图和预览保存在 `Stable/`，常规主图和彩色结果仍保留在项目根目录。
+导入和筛片页面都能直接选择**叠加输出**，默认是**常规叠加**。单目标项目可选**常规 + Stable**，将[额外的线性图和预览](recipes/advanced-algorithms.md#stable-local-psf-coaddition)保存到 `Stable/`，也可选**常规 + ZOGY**，额外生成全场 PSF 叠加图。两种选项都保留原有主图和彩色结果。
 
 ## 下载
 

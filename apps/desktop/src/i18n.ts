@@ -278,20 +278,16 @@ const EN = {
   drizzleKernel_gaussian: "Gaussian",
   drizzleKernel_point: "Point",
   drizzleDropShrink: "Drop shrink",
-  advancedAlgorithms: "Advanced algorithms",
-  advancedAlgorithmsBadge: "OPT-IN",
-  advancedAlgorithmsHint:
-    "Create a second set of linear images for comparison. The ordinary masters and color image stay unchanged. Choose ZOGY or Stable for a single target.",
-  coadditionMode: "Extra coadd",
-  coadditionZogy: "ZOGY · global PSF",
-  coadditionStable: "Stable · local PSF (experimental)",
-  stableHint:
-    "Writes additional channels and eligible SuperL to Stable/. Uses local stellar profiles and a fixed frequency window. Needs isolated stars, extra processing time and memory.",
-  properCoaddition: "Proper coaddition (extra product)",
-  properCoadditionHint:
-    "Writes <FILTER>.proper.fits under details/runs/<target>/products/<FILTER>/, beside that target's solved master, reusing the integration's rejection. The masters in the output folder are unchanged.",
-  properCoadditionDrizzle:
-    "Unavailable while Drizzle is on: the drizzled master has no same-grid solved master to inherit a WCS from.",
+  coadditionMode: "Stacking output",
+  coadditionStandard: "Standard (default)",
+  coadditionStable: "Standard + Stable (experimental)",
+  coadditionZogy: "Standard + ZOGY",
+  coadditionHint_standard: "Keep the usual masters. For a single target you can also save a comparison stack.",
+  coadditionHint_stable:
+    "Uses local stellar PSFs. Extra channels and eligible SuperL go to Stable/. Needs isolated stars, more time and memory.",
+  coadditionHint_zogy:
+    "Uses a global PSF per Light. Saves <FILTER>.proper.fits in details/runs/<target>/products/<FILTER>/.",
+  properCoadditionDrizzle: "Drizzle is on. Turn it off to add a Stable or ZOGY comparison stack.",
   recheckSetup: "Recheck setup",
   checkingSetup: "Checking…",
   solverSetup: "Astrometric solver",
@@ -1107,19 +1103,16 @@ const ZH: Record<MessageKey, string> = {
   drizzleKernel_gaussian: "高斯",
   drizzleKernel_point: "点",
   drizzleDropShrink: "液滴收缩",
-  advancedAlgorithms: "进阶算法",
-  advancedAlgorithmsBadge: "需手动开启",
-  advancedAlgorithmsHint: "为单目标项目额外输出线性图供对照，保留常规主图和彩色结果。可选 ZOGY 或 Stable。",
-  coadditionMode: "附加叠加方式",
-  coadditionZogy: "ZOGY · 全场 PSF",
-  coadditionStable: "Stable · 分区 PSF（实验性）",
-  stableHint:
-    "按各区域的恒星轮廓和固定频率窗叠加。在 Stable/ 中另存各通道和符合条件的 SuperL。需要足够的孤立恒星，耗时和内存用量会增加。",
-  properCoaddition: "Proper coaddition（额外产品）",
-  properCoadditionHint:
-    "在 details/runs/<目标>/products/<FILTER>/ 下、该目标已完成天文定位的主图旁边额外写出 <FILTER>.proper.fits，沿用积分自身的像素拒绝；输出文件夹里的主图不变。",
-  properCoadditionDrizzle:
-    "开启 Drizzle 时不可用：Drizzle 后的主图网格不同，无法继承同网格已完成天文定位的主图的 WCS。",
+  coadditionMode: "叠加输出",
+  coadditionStandard: "常规叠加（默认）",
+  coadditionStable: "常规 + Stable（实验性）",
+  coadditionZogy: "常规 + ZOGY",
+  coadditionHint_standard: "保留原有叠加流程。单目标项目还可以额外生成一套对照图。",
+  coadditionHint_stable:
+    "采用分区 PSF，在 Stable/ 中另存各通道和符合条件的 SuperL。需要足够的孤立恒星，会增加耗时和内存用量。",
+  coadditionHint_zogy:
+    "每张 Light 使用一个全场 PSF，在 details/runs/<目标>/products/<FILTER>/ 中另存 <FILTER>.proper.fits。",
+  properCoadditionDrizzle: "已开启 Drizzle。关闭后可额外生成 Stable 或 ZOGY 对照图。",
   solverSetup: "天文定位解算器",
   ready: "就绪",
   actionRequired: "需要操作",

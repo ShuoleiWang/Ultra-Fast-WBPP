@@ -60,7 +60,7 @@ The standard master evaluator compares two images that are supposed to share a P
 
 ## Stable local PSF coaddition
 
-In the desktop, enable **Proper coaddition** under advanced options and select **Stable**. In a recipe, add this block.
+On the import or screening page, select **Standard + Stable (experimental)** under **Stacking output**. The default **Standard** omits `properCoaddition` from the recipe. For a recipe file, add the following block to request Stable.
 
 ```json
 {
@@ -151,4 +151,4 @@ The option only decides whether the colour product uses it; an RGB-only project 
 
 ## Notes
 
-The desktop offers ZOGY and Stable under advanced options. Both are off by default. IRLS and the choice of LRGB luminance are recipe options only. Super luminance itself is on by default.
+**Standard + ZOGY** and **Standard + Stable** are mutually exclusive. Drizzle disables both. Clearing the project resets the choice to **Standard**. IRLS and the choice of LRGB luminance are recipe options only. Super luminance itself is on by default.

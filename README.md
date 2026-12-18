@@ -81,7 +81,7 @@ It is preprocessing only: no stretching, gradient removal, deconvolution or colo
 
 Screenshots are rendered from the app's labelled browser demo by [`apps/desktop/scripts/screenshots.py`](apps/desktop/scripts/screenshots.py); the numbers in them are interface placeholders, not measurements. The step-by-step guide with an FAQ is [docs/getting-started.md](docs/getting-started.md).
 
-For a single target, the optional [Stable mode](docs/recipes/advanced-algorithms.md#stable-local-psf-coaddition) writes a second set of linear images and previews to `Stable/`. The ordinary masters and colour image stay in the project root.
+**Stacking output** is visible on the import and screening pages. **Standard** is selected by default. For one target, select **Standard + Stable** to save [additional linear images and previews](docs/recipes/advanced-algorithms.md#stable-local-psf-coaddition) in `Stable/`, or **Standard + ZOGY** for a global PSF coadd. Both keep the ordinary masters and colour image.
 
 ## Download
 

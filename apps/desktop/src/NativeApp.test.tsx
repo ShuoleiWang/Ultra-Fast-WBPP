@@ -525,7 +525,7 @@ describe("native product workflow", () => {
     render(<App />);
     await reachRecipe();
     await userEvent.click(screen.getByText("高级选项与解算器设置"));
-    expect(screen.getByRole("checkbox", { name: /Proper coaddition/ })).not.toBeChecked();
+    expect(screen.getByRole("radio", { name: "常规叠加（默认）" })).toBeChecked();
     // The super luminance is made by default, without a key in the recipe.
     expect(screen.getByRole("checkbox", { name: /SuperL/ })).toBeChecked();
     // The engine's IRLS combination measured worse than the default and is not offered.
@@ -548,12 +548,8 @@ describe("native product workflow", () => {
   it("adds only the proper-coaddition block when that extra product is opted into", async () => {
     render(<App />);
     await reachRecipe();
-    await userEvent.click(screen.getByText("高级选项与解算器设置"));
-    const properCoaddition = screen.getByRole("checkbox", { name: /Proper coaddition/ });
-    // The extra product is not listed with the project's masters, so the hint
-    // says where it is written.
-    expect(properCoaddition.closest("label")).toHaveTextContent("details/runs/");
-    await userEvent.click(properCoaddition);
+    await userEvent.click(screen.getByRole("radio", { name: /ZOGY/ }));
+    expect(screen.getByRole("radiogroup", { name: "叠加输出" })).toHaveAccessibleDescription(/details\/runs\//);
     await userEvent.click(screen.getByRole("button", { name: "选择输出文件夹" }));
     await userEvent.click(screen.getByRole("button", { name: /开始处理/ }));
     const recipe = native.startRun.mock.calls[0][0].recipe;
@@ -568,9 +564,7 @@ describe("native product workflow", () => {
   it("passes Stable explicitly while preserving the ordinary integration recipe", async () => {
     render(<App />);
     await reachRecipe();
-    await userEvent.click(screen.getByText("高级选项与解算器设置"));
-    await userEvent.click(screen.getByRole("checkbox", { name: /Proper coaddition/ }));
-    await userEvent.selectOptions(screen.getByRole("combobox", { name: "附加叠加方式" }), "stable");
+    await userEvent.click(screen.getByRole("radio", { name: /Stable/ }));
     expect(screen.getByText(/Stable\/ 中另存/)).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "选择输出文件夹" }));
     await userEvent.click(screen.getByRole("button", { name: /开始处理/ }));
@@ -597,12 +591,12 @@ describe("native product workflow", () => {
   it("never sends proper coaddition together with drizzle, which the engine refuses", async () => {
     render(<App />);
     await reachRecipe();
+    await userEvent.click(screen.getByRole("radio", { name: /Stable/ }));
     await userEvent.click(screen.getByText("高级选项与解算器设置"));
-    await userEvent.click(screen.getByRole("checkbox", { name: /Proper coaddition/ }));
     await userEvent.click(screen.getByRole("checkbox", { name: /^Drizzle/ }));
-    const properCoaddition = screen.getByRole("checkbox", { name: /Proper coaddition/ });
-    expect(properCoaddition).toBeDisabled();
-    expect(properCoaddition).not.toBeChecked();
+    expect(screen.getByRole("radio", { name: /Stable/ })).toBeDisabled();
+    expect(screen.getByRole("radio", { name: /ZOGY/ })).toBeDisabled();
+    expect(screen.getByRole("radio", { name: /常规叠加/ })).toBeChecked();
     await userEvent.click(screen.getByRole("button", { name: "选择输出文件夹" }));
     await userEvent.click(screen.getByRole("button", { name: /开始处理/ }));
     const recipe = native.startRun.mock.calls[0][0].recipe;
@@ -1280,9 +1274,21 @@ describe("automatic screening", () => {
     expect(native.blinkMeasure).not.toHaveBeenCalled();
     const request = native.startRun.mock.calls[0][0];
     expect(request.recipe.automaticScreening).toBe(true);
+    expect(request.recipe).not.toHaveProperty("properCoaddition");
     expect(request).not.toHaveProperty("selection");
     expect(request).not.toHaveProperty("blinkReview");
     expect(request.reviewSelections).toEqual([]);
+  });
+
+  it("can switch back from Stable on import without adding a coaddition block", async () => {
+    await importLights();
+    const standard = screen.getByRole("radio", { name: /常规叠加/ });
+    expect(standard).toBeChecked();
+    await userEvent.click(screen.getByRole("radio", { name: /Stable/ }));
+    expect(standard).not.toBeChecked();
+    await userEvent.click(standard);
+    await userEvent.click(screen.getByRole("button", { name: /开始处理/ }));
+    expect(native.startRun.mock.calls[0][0].recipe).not.toHaveProperty("properCoaddition");
   });
 
   it("returns to the Blink review when unchecked, and remembers the choice", async () => {
