@@ -13,8 +13,8 @@ pub(crate) use previews::{
     blink_session_name_parts, image_data_url, load_blink_preview, resolve_blink_preview,
 };
 mod requests;
-pub(crate) use requests::checked_flag_code;
 use requests::*;
+pub(crate) use requests::{checked_flag_code, create_private_request};
 mod astrometry;
 use astrometry::AstrometricSolutionReceipt;
 mod completion;
@@ -186,6 +186,8 @@ pub(crate) struct UiRecipeOptions {
     // than the default, and an unknown `integration` key is refused.
     #[serde(default)]
     proper_coaddition: Option<UiProperCoaddition>,
+    #[serde(default)]
+    comet: Option<UiComet>,
     // The super luminance is on unless the user unchecks it; only then does
     // the recipe carry `superLuminance`, so a default run's digest is unchanged.
     #[serde(default = "default_super_luminance")]
@@ -210,6 +212,28 @@ pub(crate) struct UiProperCoaddition {
     pub(crate) outlier_handling: String,
     #[serde(default = "default_apodization_pixels")]
     pub(crate) apodization_pixels: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct UiComet {
+    enabled: bool,
+    slices: u8,
+    // Manual override only: two marks per session, sent once the user has
+    // marked every frame; without them the engine finds the comet itself.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    anchors: Vec<UiCometAnchor>,
+    // The session gap the anchor planner used; sent with the anchors.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    gap_minutes: Option<u16>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct UiCometAnchor {
+    source_sha256: String,
+    x: f64,
+    y: f64,
 }
 
 const OUTLIER_HANDLING: [&str; 2] = ["reuse-rejection", "none"];

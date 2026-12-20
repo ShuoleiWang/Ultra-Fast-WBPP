@@ -879,6 +879,26 @@ def _refine_solved_wcs(
     return record
 
 
+_MISMATCH_REFIT_RMS_RATIO = 1.5
+
+
+def _refit_resolves_same_grid_mismatch(refinement: Mapping[str, Any]) -> bool:
+    """Whether the catalog refit settles own solves that disagreed on one grid.
+
+    Solves from a sparse index (a few tens of stars, SIP order 2) agree in the
+    middle of a grid and can part by many pixels at its corners.  The refit is
+    then the one solution, provided it verified about equally well on every
+    master's own pixels: a master that is not on the shared grid verifies
+    visibly worse than its siblings.
+    """
+
+    rewritten = refinement.get("rewritten")
+    if refinement.get("status") != "APPLIED" or not isinstance(rewritten, Mapping) or len(rewritten) < 2:
+        return False
+    rms = [float(entry["verifiedRmsArcsec"]) for entry in rewritten.values()]
+    return all(math.isfinite(value) and value > 0 for value in rms) and max(rms) <= _MISMATCH_REFIT_RMS_RATIO * min(rms)
+
+
 def _validate_cross_filter_wcs(
     products: Mapping[str, Path], *, tolerance_pixels: float = 0.05
 ) -> WcsValidation:

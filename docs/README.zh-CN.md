@@ -135,6 +135,8 @@ Windows 的构建见 [docs/windows.md](windows.md)（英文）。
 
 每一项都链接到 [CHANGELOG](../CHANGELOG.md)（英文）里对应的小节。
 
+- [彗星模式](../CHANGELOG.md#comet-mode-one-switch-from-lights-to-a-picture)：打开一个开关即可，无需点选。引擎自动找到并跟踪彗星，原生分离星点和彗星（不需要 PixInsight 或 StarXTerminator），在线性分层和已解算的星场主片之外直接给出成图。[操作说明与限制](comet-mode.md)。
+- [稀疏索引解算](../CHANGELOG.md#sparse-index-solves-that-disagree-at-the-corners-are-settled-by-the-catalog-refit)：同一网格上各滤镜的解在四角不一致时，改由星表精修裁决，要求它在每张主片上验证得同样好；不再直接中止运行。
 - [默认自动筛片，马赛克一键完成](../CHANGELOG.md#automatic-screening-by-default-and-mosaics-in-one-click)：从导入到主图（多个面板则到马赛克）不需要人工看片。在 RCS2 J0327-1326（350 张 Light）上，它保留了人工筛片留下的全部 Light，另多留 29 张，分箱噪声持平或更低（G₈ 1.005–1.017）。
 - [同一张画布上的马赛克](../CHANGELOG.md#mosaics-on-one-canvas)，[所有面板一起拟合定位](../CHANGELOG.md#mosaic-panels-are-placed-by-one-fit-of-all-panels)，并能[直接 drizzle 到画布上](../CHANGELOG.md#mosaic-panels-drizzle-onto-their-shared-canvas)。真实的六面板 M31 马赛克（713 张 Light）已成功发布（[验证矩阵](validation-matrix.md)）。
 - [星表重拟合的 WCS](../CHANGELOG.md#published-masters-can-carry-a-catalog-refitted-wcs)：在 Gaia 恒星上拟合 TAN-SIP（最高 3 阶），真实主图上留出验证约 0.15″；配套 [Gaia DR2 分块星表](../CHANGELOG.md#gaia-dr2-index-tiles-for-the-catalog-refit)，以及[不受 Tycho-2 老位置影响的核验](../CHANGELOG.md#a-catalog-refits-verification-no-longer-turns-on-a-few-stars-the-catalog-misplaces)。

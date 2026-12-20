@@ -189,6 +189,7 @@ export interface ProjectRecipeOptions {
    * each target's solved master; the project's masters are unchanged. Absent when off.
    */
   properCoaddition?: ProperCoadditionOptions;
+  comet?: CometOptions;
   /**
    * `SuperL.fits` beside the channels is on by default; `false` only when the
    * user unchecks it. Absent when on, so a default run's recipe is unchanged.
@@ -306,6 +307,12 @@ export interface ArtifactReceipt {
 }
 export type OutputArtifactKind =
   | "SOLVED_MONO_FITS"
+  | "COMET_ALIGNED_FITS"
+  | "COMET_EVIDENCE"
+  | "COMET_PICTURE_PNG"
+  | "COMET_PICTURE_16BIT"
+  | "COMET_ONLY_FITS"
+  | "COMET_STARS_FITS"
   | "LINEAR_RGB_FITS"
   | "RGB_PREVIEW_TIFF_16"
   | "RGB_PREVIEW_PNG_16"
@@ -693,4 +700,36 @@ export interface SelectionFile {
   origin?: SelectionOrigin;
   undecided: "ERROR" | "DROP" | "KEEP";
   decisions: SelectionDecision[];
+}
+
+export interface CometAnchor {
+  sourceSha256: string;
+  x: number;
+  y: number;
+}
+/** `{enabled, slices}` lets the engine find the comet; anchors (two per session) are a manual override. */
+export interface CometOptions {
+  enabled: true;
+  slices: number;
+  anchors?: CometAnchor[];
+  gapMinutes?: number;
+}
+export interface CometFrame {
+  name: string;
+  filter: string;
+  midpointUtc: string;
+  width: number;
+  height: number;
+  sourceSha256?: string;
+  preview?: string;
+}
+export interface CometSession {
+  indices: [number, number];
+  frames: CometFrame[];
+}
+export interface CometPlan {
+  kind: "comet-plan-v1";
+  schemaVersion: 1;
+  gapMinutes: number;
+  sessions: CometSession[];
 }

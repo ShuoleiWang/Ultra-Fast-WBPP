@@ -16,22 +16,45 @@ import {
   type Workflow,
 } from "./common";
 
-const MASTER_KINDS: OutputArtifactKind[] = ["SOLVED_MONO_FITS", "LINEAR_RGB_FITS", "MASTER"];
+const MASTER_KINDS: OutputArtifactKind[] = ["SOLVED_MONO_FITS", "LINEAR_RGB_FITS", "MASTER", "COMET_ALIGNED_FITS"];
 const PREVIEW_KINDS: OutputArtifactKind[] = ["MONO_PREVIEW_PNG", "RGB_PREVIEW_PNG_16", "PREVIEW"];
+
+/** Comet runs list the picture first, then the separated layers, then everything else in receipt order. */
+const PRODUCT_ORDER: OutputArtifactKind[] = [
+  "COMET_PICTURE_PNG",
+  "COMET_PICTURE_16BIT",
+  "COMET_ONLY_FITS",
+  "COMET_STARS_FITS",
+];
+const productRank = (artifact: OutputArtifact) => {
+  const rank = PRODUCT_ORDER.indexOf(artifact.kind);
+  return rank < 0 ? PRODUCT_ORDER.length : rank;
+};
 
 function isStable(artifact: OutputArtifact): boolean {
   return artifact.receipt?.relativePath.startsWith("Stable/") ?? false;
 }
 
 function previewFor(artifact: OutputArtifact, artifacts: OutputArtifact[], native: boolean): string | undefined {
-  const match = artifacts.find(
-    (candidate) =>
-      PREVIEW_KINDS.includes(candidate.kind) &&
-      isStable(candidate) === isStable(artifact) &&
-      (candidate.filter ?? "") === (artifact.filter ?? "") &&
-      (candidate.target ?? "") === (artifact.target ?? ""),
-  );
-  if (!match) return undefined;
+  const match =
+    artifact.kind === "COMET_ALIGNED_FITS"
+      ? artifacts.find(
+          (a) =>
+            a.kind === "MONO_PREVIEW_PNG" &&
+            a.receipt?.relativePath === artifact.receipt?.relativePath.replace(/\.fits$/, ".png"),
+        )
+      : artifacts.find(
+          (candidate) =>
+            PREVIEW_KINDS.includes(candidate.kind) &&
+            !candidate.receipt?.relativePath.split("/").includes("Comet") &&
+            isStable(candidate) === isStable(artifact) &&
+            (candidate.filter ?? "") === (artifact.filter ?? "") &&
+            (candidate.target ?? "") === (artifact.target ?? ""),
+        );
+  return match && imageSource(match, native);
+}
+
+function imageSource(match: OutputArtifact, native: boolean): string | undefined {
   // The controller carries the PNG previews as data URLs, which show from any
   // drive or share; the asset protocol (home folder and volumes only) is the
   // fallback for a preview it could not carry.
@@ -47,14 +70,30 @@ function previewFor(artifact: OutputArtifact, artifacts: OutputArtifact[], nativ
 export function ResultView({ workflow, t }: { workflow: Workflow; t: Translator }) {
   const demo = workflow.executionMode === "demo";
   const masters = workflow.artifacts.filter((artifact) => MASTER_KINDS.includes(artifact.kind));
-  const products = workflow.artifacts.filter((artifact) => !["RECEIPT", "REPORT"].includes(artifact.kind));
-  const technical = workflow.artifacts.filter((artifact) => ["RECEIPT", "REPORT"].includes(artifact.kind));
-  const heroPreview = masters
+  const moving = masters.some((a) => a.kind === "COMET_ALIGNED_FITS");
+  const products = workflow.artifacts
+    .filter((artifact) => !["RECEIPT", "REPORT", "COMET_EVIDENCE"].includes(artifact.kind))
+    .sort((a, b) => productRank(a) - productRank(b));
+  const technical = workflow.artifacts.filter((artifact) =>
+    ["RECEIPT", "REPORT", "COMET_EVIDENCE"].includes(artifact.kind),
+  );
+  // The finished comet picture (comet and stars combined) leads a comet run;
+  // without it the separation did not pass and the aligned stacks are the result.
+  const picture = workflow.artifacts.find((a) => a.kind === "COMET_PICTURE_PNG");
+  const pictureSource = picture && imageSource(picture, workflow.nativeRuntime);
+  const heroPreview = [...masters]
+    .sort((a, b) => Number(b.kind === "COMET_ALIGNED_FITS") - Number(a.kind === "COMET_ALIGNED_FITS"))
     .map((artifact) => previewFor(artifact, workflow.artifacts, workflow.nativeRuntime))
     .find(Boolean);
   return (
     <section className="view" aria-labelledby="result-title">
       <div className="scroll">
+        {pictureSource && (
+          <figure className="comet-picture">
+            <img src={pictureSource} alt={t("cometPictureTitle")} />
+            <figcaption>{t("cometPictureTitle")}</figcaption>
+          </figure>
+        )}
         <div className="result-hero">
           {heroPreview ? (
             <img className="result-hero-image" src={heroPreview} alt="" />
@@ -65,10 +104,10 @@ export function ResultView({ workflow, t }: { workflow: Workflow; t: Translator 
           <div className="result-hero-body">
             <span className={`pill ${demo ? "warn" : ""}`}>
               <CheckIcon />
-              {demo ? t("resultDemo") : t("resultSolved")}
+              {demo ? t("resultDemo") : moving ? t("cometVerified") : t("resultSolved")}
             </span>
-            <h1 id="result-title">{demo ? t("resultDemoTitle") : t("resultTitle")}</h1>
-            <p>{demo ? t("resultDemoBody") : t("resultBody")}</p>
+            <h1 id="result-title">{demo ? t("resultDemoTitle") : moving ? t("cometTitle") : t("resultTitle")}</h1>
+            <p>{demo ? t("resultDemoBody") : moving ? t("cometBody") : t("resultBody")}</p>
             <dl className="hero-metrics">
               <div>
                 <dt>{t("runTotalTime")}</dt>
@@ -122,6 +161,11 @@ export function ResultView({ workflow, t }: { workflow: Workflow; t: Translator 
             </dl>
           </div>
         </div>
+        {moving && !picture && (
+          <p className="comet-picture-missing" role="note">
+            {t("cometPictureMissing")}
+          </p>
+        )}
         {masters.length > 0 && (
           <div className="cards">
             {masters.map((artifact) => {

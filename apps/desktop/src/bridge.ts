@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { translateCurrent } from "./i18n";
 import type {
   BlinkMeasureRequest,
+  CometPlan,
   BlinkMeasureResponse,
   CalibrationInspection,
   CalibrationInspectionRequest,
@@ -30,6 +31,7 @@ export interface DesktopBridge {
   inspectPaths(request: InspectRequest): Promise<InspectResponse>;
   inspectCalibration(request: CalibrationInspectionRequest): Promise<CalibrationInspection>;
   inspectQuality(paths: string[]): Promise<QualityInspection>;
+  cometPlan(paths: string[], gapMinutes: number, indices?: number[][]): Promise<CometPlan>;
   /** Measures the Lights, renders the normalised previews and returns the `blink-manifest-v1` of the new session. */
   blinkMeasure(request: BlinkMeasureRequest): Promise<BlinkMeasureResponse>;
   /** One preview of a blink session (`filmstrip/…` or `zoom/…`) as a data URL, bounded by the controller. */
@@ -75,6 +77,9 @@ const mockBridge: DesktopBridge = {
     throw browserOnlyError();
   },
   async inspectQuality() {
+    throw browserOnlyError();
+  },
+  async cometPlan() {
     throw browserOnlyError();
   },
   async blinkMeasure() {
@@ -133,6 +138,7 @@ const tauriBridge: DesktopBridge = {
   inspectPaths: (request) => invoke("inspect_paths", { request }),
   inspectCalibration: (request) => invoke("inspect_calibration", { request }),
   inspectQuality: (paths) => invoke("inspect_quality", { request: { paths } }),
+  cometPlan: (paths, gapMinutes, indices) => invoke("comet_plan", { paths, gapMinutes, indices }),
   blinkMeasure: (request) => invoke("blink_measure", { request }),
   async loadBlinkPreview(sessionDirectory, relativePath) {
     // The controller answers with the data URL itself or wrapped as `{ dataUrl }`.

@@ -1,3 +1,4 @@
+import { CometPanel } from "./CometPanel";
 import { useState } from "react";
 import type { Translator } from "../i18n";
 import { CheckIcon, CpuIcon, FolderIcon, PlayIcon } from "../icons";
@@ -142,6 +143,7 @@ export function LaunchSettings({
               : t(`coadditionHint_${workflow.coadditionMode ?? "standard"}` as const)}
           </p>
         </div>
+        {workflow.nativeRuntime && <CometPanel workflow={workflow} t={t} />}
         {workflow.nativeRuntime && (
           <details className="disclosure">
             <summary>

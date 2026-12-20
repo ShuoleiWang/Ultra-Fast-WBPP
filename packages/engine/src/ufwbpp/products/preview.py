@@ -77,7 +77,9 @@ def _block_mean_preview(
     return result, factor
 
 
-def _stretch(preview: NDArray[np.float32]) -> tuple[NDArray[np.uint8], tuple[float, ...]]:
+def _stretch(
+    preview: NDArray[np.float32], *, preserve_peak: bool = False
+) -> tuple[NDArray[np.uint8], tuple[float, ...]]:
     finite = preview[np.isfinite(preview)].astype(np.float64, copy=False)
     if finite.size < 16:
         raise CalibrationError(
@@ -92,6 +94,11 @@ def _stretch(preview: NDArray[np.float32]) -> tuple[NDArray[np.uint8], tuple[flo
     )
     black = max(percentile_low, median - 2.8 * sigma)
     white = max(percentile_high, median + 5.0 * sigma)
+    if preserve_peak:
+        # A compact condensation can occupy much less than 0.2 percent of
+        # the frame. Keep every finite block below white and set the asinh
+        # transition from background noise, independent of peak brightness.
+        white = max(white, median + 1.08 * (float(np.max(finite)) - median))
     if not math.isfinite(black) or not math.isfinite(white) or white <= black:
         minimum = float(np.min(finite))
         maximum = float(np.max(finite))
@@ -107,7 +114,7 @@ def _stretch(preview: NDArray[np.float32]) -> tuple[NDArray[np.uint8], tuple[flo
     )
     # A gentle deterministic asinh transfer makes faint linear signal visible
     # while preserving bright-star headroom. It never touches the FITS master.
-    softness = 12.0
+    softness = (white - black) / (3.5 * sigma) if preserve_peak else 12.0
     normalized = np.arcsinh(normalized * softness) / math.asinh(softness)
     pixels = np.rint(normalized * 255.0).astype(np.uint8)
     return pixels, (black, white, median, mad)
@@ -119,6 +126,7 @@ def render_auto_stretch_preview(
     *,
     max_long_edge: int = 1600,
     flip_vertical: bool = True,
+    preserve_peak: bool = False,
     max_memory_bytes: int = 64 * 1024 * 1024,
 ) -> PreviewResult:
     """Render a new PNG preview without modifying or stretching the master."""
@@ -148,7 +156,7 @@ def render_auto_stretch_preview(
                 source, max_long_edge, max_memory_bytes
             )
             source_shape = source.shape
-        pixels, stretch = _stretch(preview)
+        pixels, stretch = _stretch(preview, preserve_peak=preserve_peak)
         if flip_vertical:
             pixels = np.flipud(pixels)
         # Lossless PNG at a fast deflate level: the pixels are identical to the

@@ -379,6 +379,7 @@ def build_e2e_request(
             for item in recipe.review_approvals
         ),
         recipe_digest=_recipe_sha256(recipe),
+        comet=recipe.comet,
         selection=selection,
         explicit_selection=explicit_selection,
         super_luminance=recipe.super_luminance.enabled,

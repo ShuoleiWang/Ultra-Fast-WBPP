@@ -129,6 +129,20 @@ async fn inspect_quality(
 }
 
 #[tauri::command]
+async fn comet_plan(
+    app: AppHandle,
+    paths: Vec<String>,
+    indices: Option<Vec<[usize; 2]>>,
+    gap_minutes: u16,
+) -> Result<serde_json::Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        sidecar::comet_plan(&app, paths, indices, gap_minutes)
+    })
+    .await
+    .map_err(|error| format!("comet preview task failed: {error}"))?
+}
+
+#[tauri::command]
 async fn blink_measure(
     app: AppHandle,
     request: sidecar::BlinkMeasureRequest,
@@ -203,6 +217,7 @@ pub fn run() {
             inspect_paths,
             inspect_calibration,
             inspect_quality,
+            comet_plan,
             blink_measure,
             load_blink_preview,
             hash_sources

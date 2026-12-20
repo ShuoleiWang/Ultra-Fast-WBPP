@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { CatalogEventHandlers, InspectedAsset, PipelineEventHandlers } from "./types";
+import type { CatalogEventHandlers, InspectedAsset, OutputArtifactKind, PipelineEventHandlers } from "./types";
 
 const native = vi.hoisted(() => ({
   handlers: undefined as PipelineEventHandlers | undefined,
@@ -9,6 +9,7 @@ const native = vi.hoisted(() => ({
   inspectError: undefined as Error | undefined,
   dropHandler: undefined as ((paths: string[]) => void) | undefined,
   inspectPaths: vi.fn(),
+  cometPlan: vi.fn(),
   inspectCalibration: vi.fn(),
   qualityDisposition: "PASS" as "PASS" | "REVIEW" | "HARD_FAIL",
   reviewFirst: false,
@@ -167,6 +168,7 @@ vi.mock("./bridge", () => ({
     blinkMeasure: (...args: unknown[]) => native.blinkMeasure(...args),
     loadBlinkPreview: vi.fn(async () => "data:image/png;base64,fixture"),
     inspectPaths: (...args: unknown[]) => native.inspectPaths(...args),
+    cometPlan: (...args: unknown[]) => native.cometPlan(...args),
     inspectCalibration: (...args: unknown[]) => native.inspectCalibration(...args),
     inspectQuality: (...args: unknown[]) => native.inspectQuality(...args),
     hashSources: (...args: unknown[]) => native.hashSources(...args),
@@ -1264,6 +1266,154 @@ describe("automatic screening", () => {
     await waitFor(() => expect(native.inspectCalibration).toHaveBeenCalled());
     await userEvent.click(screen.getByRole("button", { name: "选择输出文件夹" }));
   };
+
+  const cometFrames = Array.from({ length: 4 }, (_, i) => ({
+    width: 400,
+    height: 200,
+    name: String(i) + ".fit",
+    filter: "G",
+    midpointUtc: "2026-04-03T02:0" + i + ":00Z",
+    sourceSha256: "sha256:" + String(i).repeat(64),
+    preview: "data:image/jpeg;base64,AA==",
+  }));
+  const importCometLights = async () => {
+    native.lightCount = 4;
+    native.cometPlan
+      .mockReset()
+      .mockResolvedValue({ kind: "comet-plan-v1", sessions: [{ frames: cometFrames, indices: [0, 3] }] });
+    render(<App />);
+    await userEvent.click(screen.getByRole("button", { name: /选择文件夹$/ }));
+    await waitFor(() => expect(native.inspectCalibration).toHaveBeenCalled());
+    await userEvent.click(screen.getByRole("button", { name: "选择输出文件夹" }));
+  };
+  const start = () => screen.getByRole("button", { name: /开始处理/ });
+  const startCometRun = async () => {
+    await importCometLights();
+    await userEvent.click(screen.getByRole("checkbox", { name: /彗星跟踪/ }));
+    await userEvent.click(start());
+    await screen.findByRole("heading", { name: "正在生成验证后的产品" });
+  };
+
+  it("runs a comet with one toggle: no frames to load and no nucleus to click", async () => {
+    await importCometLights();
+    await userEvent.click(screen.getByRole("checkbox", { name: /彗星跟踪/ }));
+    expect(start()).toBeEnabled();
+    expect(screen.getByText("手动定位彗星").closest("details")).not.toHaveAttribute("open");
+    await userEvent.click(start());
+    expect(native.cometPlan).not.toHaveBeenCalled();
+    expect(native.startRun.mock.calls[0][0].recipe.comet).toEqual({ enabled: true, slices: 1 });
+  });
+
+  it("sends manual anchors only once every frame is marked, and resets them after regrouping", async () => {
+    await importCometLights();
+    await userEvent.click(screen.getByRole("checkbox", { name: /彗星跟踪/ }));
+    await userEvent.click(screen.getByText("手动定位彗星"));
+    const load = () => userEvent.click(screen.getByRole("button", { name: "载入定位帧" }));
+    await load();
+    const mark = async (index: number) => {
+      const button = await screen.findByRole("button", { name: "在 " + index + ".fit 中标记彗核" });
+      vi.spyOn(button, "getBoundingClientRect").mockReturnValue({
+        left: 20,
+        top: 30,
+        width: 200,
+        height: 100,
+      } as DOMRect);
+      fireEvent.click(button, { detail: 1, clientX: 70, clientY: 55 });
+      fireEvent.keyDown(button, { key: "ArrowRight" });
+    };
+    await mark(0);
+    // An unfinished manual mark never blocks a run: the engine finds the comet itself.
+    expect(start()).toBeEnabled();
+    expect(screen.getByText("可选")).toBeInTheDocument();
+    await mark(3);
+    expect(screen.getByText("将使用你的标记")).toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: /分段间隔/ }), "60");
+    expect(screen.getByText("可选")).toBeInTheDocument();
+    await load();
+    await mark(0);
+    await mark(3);
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: /额外分时/ }), "2");
+    await userEvent.click(start());
+    expect(native.startRun.mock.calls[0][0].recipe.comet).toEqual({
+      enabled: true,
+      gapMinutes: 60,
+      slices: 2,
+      anchors: [0, 3].map((i) => ({ sourceSha256: cometFrames[i].sourceSha256, x: 100.5, y: 49.5 })),
+    });
+  });
+
+  it("offers the manual marks when the engine cannot find the comet", async () => {
+    await startCometRun();
+    await act(async () =>
+      native.handlers?.onError({
+        jobId: "run-native-1",
+        code: "COMET_NOT_FOUND",
+        message: "no moving source was found",
+        retryable: false,
+      }),
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("未能自动跟踪彗星。在两帧中标出彗核，再重新开始即可。");
+    await userEvent.click(screen.getByRole("button", { name: "标记彗星" }));
+    expect(screen.getByText("手动定位彗星").closest("details")).toHaveAttribute("open");
+    // The picker's frames are already loading: marking is the only step left.
+    expect(native.cometPlan).toHaveBeenCalledTimes(1);
+    expect(await screen.findByRole("button", { name: "在 0.fit 中标记彗核" })).toBeInTheDocument();
+  });
+
+  const cometArtifact = (kind: OutputArtifactKind, relativePath: string, extra: Record<string, unknown> = {}) => ({
+    kind,
+    name: relativePath,
+    path: "/result/" + relativePath,
+    detail: "verified product",
+    filter: "G",
+    target: solvedArtifact.target,
+    receipt: { artifactId: relativePath, relativePath, sha256: "c".repeat(64), sizeBytes: 1 },
+    ...extra,
+  });
+  const completeComet = (picture: boolean) =>
+    act(async () =>
+      native.handlers?.onComplete({
+        jobId: "run-native-1",
+        outputDirectory: "/result",
+        artifacts: [
+          solvedArtifact,
+          cometArtifact("COMET_ALIGNED_FITS", "Comet/G.fits"),
+          cometArtifact("MONO_PREVIEW_PNG", "Comet/G.png", { previewDataUrl: "data:image/png;base64,Rw==" }),
+          ...(picture
+            ? [
+                cometArtifact("COMET_STARS_FITS", "Comet/G.stars.fits"),
+                cometArtifact("COMET_ONLY_FITS", "Comet/G.comet.fits"),
+                cometArtifact("COMET_PICTURE_PNG", "Comet/picture.png", {
+                  previewDataUrl: "data:image/png;base64,UA==",
+                }),
+              ]
+            : []),
+        ],
+        gate: { decision: "ready", checks: readyChecks },
+      }),
+    );
+
+  it("shows the finished comet picture first and lists the separated layers", async () => {
+    await startCometRun();
+    await completeComet(true);
+    await screen.findByRole("heading", { name: "星场和彗星叠加已完成" });
+    const first = document.querySelector(".scroll > *");
+    expect(first).toHaveClass("comet-picture");
+    expect(first?.querySelector("img")).toHaveAttribute("src", "data:image/png;base64,UA==");
+    expect(screen.queryByText("彗星和星点未能干净分离，下面显示的是对齐叠加结果。")).toBeNull();
+    const names = [...document.querySelectorAll(".artifact-list strong")].map((item) => item.textContent);
+    expect(names.slice(0, 3)).toEqual(["Comet/picture.png", "Comet/G.comet.fits", "Comet/G.stars.fits"]);
+    expect(screen.getByText("彗星（去星）")).toBeInTheDocument();
+    expect(screen.getByText("星点层")).toBeInTheDocument();
+  });
+
+  it("says the aligned stacks are the result when comet and stars could not be separated", async () => {
+    await startCometRun();
+    await completeComet(false);
+    await screen.findByRole("heading", { name: "星场和彗星叠加已完成" });
+    expect(document.querySelector(".comet-picture")).toBeNull();
+    expect(screen.getByRole("note")).toHaveTextContent("彗星和星点未能干净分离，下面显示的是对齐叠加结果。");
+  });
 
   it("processes in one click: the engine screens and no Blink review is needed", async () => {
     await importLights();

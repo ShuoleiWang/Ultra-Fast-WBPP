@@ -87,6 +87,12 @@ export function artifactLabel(kind: OutputArtifactKind, t: Translator): string {
   return (
     {
       SOLVED_MONO_FITS: t("artifactSolvedMono"),
+      COMET_ALIGNED_FITS: t("cometMaster"),
+      COMET_EVIDENCE: t("cometEvidence"),
+      COMET_PICTURE_PNG: t("cometPicture"),
+      COMET_PICTURE_16BIT: t("cometPicture16"),
+      COMET_ONLY_FITS: t("cometOnly"),
+      COMET_STARS_FITS: t("cometStars"),
       LINEAR_RGB_FITS: t("artifactLinearRgb"),
       RGB_PREVIEW_TIFF_16: t("artifactTiff"),
       RGB_PREVIEW_PNG_16: t("artifactPng"),
@@ -110,6 +116,17 @@ export function artifactDetail(artifact: OutputArtifact, t: Translator): string 
   if (solved) return t("artifactDetailSolved", { rms: solved.rmsArcsec.toFixed(3), stars: solved.matchedStars });
   if (!artifact.receipt) return artifact.detail;
   switch (artifact.kind) {
+    case "COMET_ALIGNED_FITS":
+      return t("cometFrame");
+    case "COMET_EVIDENCE":
+      return t("cometData");
+    case "COMET_PICTURE_PNG":
+    case "COMET_PICTURE_16BIT":
+      return t("cometPictureDetail");
+    case "COMET_ONLY_FITS":
+      return t("cometOnlyDetail");
+    case "COMET_STARS_FITS":
+      return t("cometStarsDetail");
     case "RGB_PREVIEW_TIFF_16":
     case "RGB_PREVIEW_PNG_16":
       return t("artifactDetailDisplayPreview");
@@ -197,7 +214,18 @@ const FAILURE_HINTS: Record<string, MessageKey> = {
   PROJECT_RESULT_GATE_BLOCKED: "failureHint_PROJECT_RESULT_GATE_BLOCKED",
   UNSUPPORTED_FORMAT: "importRefusedNoFrames",
   NO_SUPPORTED_FRAMES: "importRefusedNoFrames",
+  COMET_NOT_FOUND: "failureHint_COMET",
+  COMET_TRACK_UNCERTAIN: "failureHint_COMET",
+  COMET_LOCK_LOST: "failureHint_COMET",
+  COMET_ANCHOR_EXCLUDED: "failureHint_COMET",
 };
+/** The run failures that marking the comet in two frames cures. */
+export const COMET_ANCHOR_FAILURES = [
+  "COMET_NOT_FOUND",
+  "COMET_TRACK_UNCERTAIN",
+  "COMET_LOCK_LOST",
+  "COMET_ANCHOR_EXCLUDED",
+];
 /** The controller's import refusals, which carry no code of their own. */
 const IMPORT_REFUSALS: Array<[RegExp, MessageKey]> = [
   [/^inventory contains blocking frame errors:/, "importRefusedFrameErrors"],

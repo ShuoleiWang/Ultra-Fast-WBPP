@@ -27,6 +27,7 @@ Start with the [project README](../README.md) (also in [简体中文](README.zh-
 | [recipes/drizzle.md](recipes/drizzle.md) | 1×–4× native drizzle: options, products, measured quality |
 | [recipes/osc-cfa.md](recipes/osc-cfa.md) | One-shot-colour (Bayer) Lights: pipeline and the synthetic validation |
 | [recipes/advanced-algorithms.md](recipes/advanced-algorithms.md) | The two opt-in algorithms, both off by default: ZOGY proper coaddition as an additional product, and the robust IRLS combination |
+| [comet-mode.md](comet-mode.md) | Comet mode (experimental): one switch finds and tracks the comet, separates stars and comet natively and publishes a finished picture; how each step works, the products, the gates and the limits |
 | [recipes/astrometry.md](recipes/astrometry.md), [recipes/offline-solver-catalogs.md](recipes/offline-solver-catalogs.md) | `SEED` versus `SOLVED`, the catalog-refitted WCS (TAN-SIP on Gaia stars) and same-grid solve inheritance; installing the solver, the index set and the Gaia DR2 tiles |
 | [recipes/normalization-and-xisf.md](recipes/normalization-and-xisf.md) | XISF inputs, supported stellar/background normalization and retired LN compatibility |
 | [recipes/project-mosaic-rgb.md](recipes/project-mosaic-rgb.md) | Multi-panel projects on one shared canvas (including drizzle onto the canvas), RGB/LRGB products and the `SuperL.fits` super luminance that every project with two or more broadband channels publishes by default |

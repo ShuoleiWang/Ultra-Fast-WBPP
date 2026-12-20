@@ -5,6 +5,7 @@ from ufwbpp.workflows import common as common_module
 from ufwbpp.workflows import products as products_module
 from ufwbpp.workflows import registration as registration_module
 from ufwbpp.workflows import screening as screening_module
+from ufwbpp.workflows import solve as solve_module
 from ufwbpp.workflows import sources as sources_module
 from ufwbpp.stacking import records as records_module
 
@@ -2238,6 +2239,30 @@ def test_same_grid_solutions_that_disagree_beyond_solver_precision_are_rejected(
     assert record["code"] == "SAME_GRID_WCS_MISMATCH"
     assert record["filters"]["R"]["effectiveTolerancePixels"] == 1.0
     assert hashlib.sha256(products["B"].read_bytes()).hexdigest() == before_sha
+
+
+@pytest.mark.parametrize(
+    ("status", "verified", "resolved"),
+    [
+        # Sparse-index solves of one grid: the refit verifies evenly on every master.
+        ("APPLIED", {"B": 0.68, "G": 0.72, "R": 0.73}, True),
+        # One master sits two pixels off the shared grid and verifies visibly worse.
+        ("APPLIED", {"B": 0.68, "G": 0.72, "R": 1.50}, False),
+        ("APPLIED", {"B": 0.68, "R": 1.10}, False),
+        # A refit that did not verify, or a single master, settles nothing.
+        ("KEPT_SOLVER_WCS", {"B": 0.68, "R": 0.70}, False),
+        ("APPLIED", {"B": 0.68}, False),
+    ],
+)
+def test_catalog_refit_settles_a_same_grid_mismatch_only_when_every_master_verifies_alike(
+    status: str, verified: dict[str, float], resolved: bool
+) -> None:
+    refinement = {
+        "status": status,
+        "rewritten": {name: {"verifiedRmsArcsec": rms} for name, rms in verified.items()},
+    }
+
+    assert solve_module._refit_resolves_same_grid_mismatch(refinement) is resolved
 
 
 def test_masters_with_different_crops_are_not_unified(tmp_path: Path) -> None:
