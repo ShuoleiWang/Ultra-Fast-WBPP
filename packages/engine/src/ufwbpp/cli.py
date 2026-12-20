@@ -434,6 +434,11 @@ def _build_parser() -> argparse.ArgumentParser:
         help="emit one JSON progress record per line on stderr",
     )
 
+    comet = subparsers.add_parser("comet-plan", help="List comet sessions; with --images, frames for optional manual anchors")
+    comet.add_argument("inputs", nargs="*")
+    comet.add_argument("--request-json")
+    comet.add_argument("--gap-minutes", type=int, default=90)
+    comet.add_argument("--images", action="store_true", help="Include JPEG data URLs for interactive anchor picking")
     calibration = subparsers.add_parser(
         "calibration-check", help="read-only calibration metadata and library checks"
     )
@@ -760,6 +765,22 @@ def main(argv: Sequence[str] | None = None) -> int:
             payload = inspect_calibration(paths, recipe)
             sys.stdout.write(_json(payload, compact=args.compact) + "\n")
             return 0
+        if args.command == "comet-plan":
+            from .comet.sessions import plan_sessions
+            from .errors import RuntimeConfigurationError
+            inputs = args.inputs
+            indices = None
+            if args.request_json:
+                raw = json.loads(Path(args.request_json).read_text(encoding="utf-8"))
+                if (inputs or not isinstance(raw, dict) or set(raw) - {"inputs", "indices"}
+                        or not isinstance(raw.get("inputs"), list)):
+                    raise RuntimeConfigurationError("COMET_REQUEST_INVALID", "Supply Light paths and optional frame indices")
+                inputs, indices = raw["inputs"], raw.get("indices")
+            if not inputs or any(not isinstance(i, str) or not i for i in inputs):
+                raise RuntimeConfigurationError("COMET_NO_LIGHTS", "Select one or more Light sources")
+            result = plan_sessions(inventory_project(inputs), args.gap_minutes, images=args.images, indices=indices)
+            sys.stdout.write(_json(result, compact=True) + "\n")
+            return 0
         if args.command == "quality-check":
             from .quality.preflight import inspect_light_quality
 
@@ -824,7 +845,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 "search_radius_degrees": args.search_radius_degrees,
                 "explicit_selection": _load_selection_file(args.selection),
             }
-            if project_requires_orchestration(inventory):
+            if recipe.comet is not None or project_requires_orchestration(inventory):
                 _, request, solvers = prepare_project_execution(
                     inventory, recipe, args.output, **common
                 )

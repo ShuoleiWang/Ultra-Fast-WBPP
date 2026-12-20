@@ -104,10 +104,11 @@ def _integrate_admitted_lights(
             for override in request.pipeline_parameters.raw_frame_metadata_overrides
             if override.source_sha256 in selected_source_digests
         ),
-        # Ordinary integration consumes calibrated Lights in memory; only
-        # Drizzle reads them back from the pipeline directory.
-        materialize_calibrated_lights=drizzle_mode,
+        # Drizzle and comet alignment both resample the calibrated originals.
+        # Only drizzle consumes ordinary integration's rejection masks.
+        materialize_calibrated_lights=drizzle_mode or request.comet is not None,
         capture_drizzle_inputs=drizzle_mode,
+        capture_comet_inputs=request.comet is not None,
         # The whole pipeline directory lives in the transient work tree;
         # the promoted products below are fsynced by this run.
         durable_intermediates=False,

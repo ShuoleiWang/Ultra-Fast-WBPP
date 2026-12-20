@@ -90,8 +90,25 @@ pub(super) fn validate_completion(
                 | "RGB_PREVIEW_TIFF_16"
                 | "RGB_PREVIEW_PNG_16"
                 | "MONO_PREVIEW_PNG"
+                | "COMET_ALIGNED_FITS"
+                | "COMET_EVIDENCE"
+                | "COMET_PICTURE_PNG"
+                | "COMET_PICTURE_16BIT"
+                | "COMET_ONLY_FITS"
+                | "COMET_STARS_FITS"
         ) {
             return Err(format!("unsupported GUI artifact kind: {kind}"));
+        }
+        // Comet products carry no sky solution; the nucleus-aligned stacks
+        // also name their moving frame.
+        if kind.starts_with("COMET_")
+            && (record["variant"] != "comet"
+                || (matches!(kind, "COMET_ALIGNED_FITS" | "COMET_EVIDENCE")
+                    && record["coordinateFrame"] != "COMET")
+                || record["wcsValidated"] != false
+                || record.get("astrometry").is_some())
+        {
+            return Err("invalid comet derivative or unsupported WCS claim".to_owned());
         }
         let relative_value = record
             .get("relativePath")
@@ -142,6 +159,9 @@ pub(super) fn validate_completion(
                 "RGB_PREVIEW_TIFF_16" => "16-bit display preview".to_owned(),
                 "RGB_PREVIEW_PNG_16" => "16-bit display preview".to_owned(),
                 "MONO_PREVIEW_PNG" => "auto-stretched mono preview".to_owned(),
+                "COMET_PICTURE_PNG" | "COMET_PICTURE_16BIT" => {
+                    "comet and stars combined".to_owned()
+                }
                 _ => "verified product".to_owned(),
             },
             |value| {
@@ -158,6 +178,8 @@ pub(super) fn validate_completion(
             .to_owned();
         let name = if record.get("variant").and_then(serde_json::Value::as_str) == Some("stable") {
             format!("Stable/{name}")
+        } else if record["variant"] == "comet" {
+            relative.clone()
         } else {
             name
         };

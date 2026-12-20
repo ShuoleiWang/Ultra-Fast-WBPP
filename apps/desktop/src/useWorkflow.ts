@@ -6,6 +6,7 @@ import {
   listenForDesktopDrops,
   listenForPipelineEvents,
 } from "./bridge";
+import { useComet } from "./workflow/useComet";
 import { demoBlinkManifest } from "./demoAutopilot";
 import type { Translator } from "./i18n";
 import { emptySources } from "./sourceDefaults";
@@ -790,6 +791,7 @@ export function useWorkflow(t: Translator) {
     namedByLightsRef.current = false;
     setSources(emptySources());
     setCoadditionMode(undefined);
+    comet.setEnabled(false);
     setAssets([]);
     setMasterOverrides([]);
     setGate({ pass: 0, review: 0, hardFail: 0 });
@@ -1139,6 +1141,7 @@ export function useWorkflow(t: Translator) {
           drizzleKernel,
           solverRequired: true,
           calibrationWorkflow: "mono-standard-v1",
+          ...(comet.options ? { comet: comet.options } : {}),
           ...(coadditionMode
             ? {
                 properCoaddition:
@@ -1407,6 +1410,10 @@ export function useWorkflow(t: Translator) {
     masterOverridesReady,
     cfaBlocked: cfaBlockedAssets.length > 0,
   });
+  const comet = useComet(
+    lightSourcePaths,
+    automaticScreening && !coadditionMode && !drizzleEnabled && !cfaAssets.length,
+  );
   const runNavigationLocked = runLaunchBusy || runStatus === "RUNNING" || runStatus === "CANCELLING";
   const canStart =
     demoMode && !nativeRuntime
@@ -1414,6 +1421,7 @@ export function useWorkflow(t: Translator) {
       : !runNavigationLocked &&
         !inputBusy &&
         nativeRuntime &&
+        !comet.blocked &&
         blockers.length === 0 &&
         (automaticScreening || blinkReviewComplete);
   const importedTotal = useMemo(() => sources.reduce((sum, source) => sum + source.fileCount, 0), [sources]);
@@ -1523,6 +1531,7 @@ export function useWorkflow(t: Translator) {
     setDrizzleDropShrink,
     drizzleKernel,
     setDrizzleKernel,
+    comet,
     coadditionMode,
     setCoadditionMode,
     superLuminanceEnabled,

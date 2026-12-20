@@ -231,12 +231,14 @@ pub(super) fn screening_preview(root: &Path, relative: &str, budget: &mut usize)
     png_data_url(&resolved, MAX_SCREENING_PREVIEW_BYTES, budget)
 }
 
-/// Attaches the product previews to the verified artifacts: the mono previews
-/// first (one per channel card), then the RGB preview, so the per-channel
-/// cards keep theirs when the budget runs short.
+/// Attaches the product previews to the verified artifacts: a comet run's
+/// finished picture first (it leads the result page), then the mono previews
+/// (one per channel card), then the RGB preview, so the per-channel cards keep
+/// theirs when the budget runs short.
 pub(super) fn attach_artifact_previews(artifacts: &mut [UiArtifact]) {
     let mut budget = MAX_ARTIFACT_PREVIEW_TOTAL_BYTES;
     for (kind, max_bytes) in [
+        ("COMET_PICTURE_PNG", MAX_RGB_PREVIEW_BYTES),
         ("MONO_PREVIEW_PNG", MAX_MONO_PREVIEW_BYTES),
         ("RGB_PREVIEW_PNG_16", MAX_RGB_PREVIEW_BYTES),
     ] {

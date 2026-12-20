@@ -72,6 +72,7 @@ from ..solvers.base import SolverBackend, canonical_wcs_sha256, validate_wcs_hea
 from ..stacking.crop import histogram_rectangle
 from ..stacking.integration import CalibrationError
 from .canvas import _catalog_verifier, _solve_placements
+from . import comet
 from .common import _fsync_directory, _rename_directory_no_replace, _safe_token, _unpublished_reason
 from .contracts import IntegrationMode, ProgressEvent
 from .mosaic import (
@@ -446,7 +447,7 @@ def _sky_clusters(lights: Sequence[FrameAsset]) -> list[list[FrameAsset]] | None
     return [[lights[index] for index in sorted(members)] for members in ordered]
 
 
-def classify_project_layout(inventory: ProjectInventory) -> ProjectLayout:
+def classify_project_layout(inventory: ProjectInventory, *, split_pointings: bool = True) -> ProjectLayout:
     """Classify READY Lights into deterministic scientific target/filter panels.
 
     A target's Lights that point at separate parts of the sky (an unlabelled
@@ -469,7 +470,7 @@ def classify_project_layout(inventory: ProjectInventory) -> ProjectLayout:
         labelled[asset.path] = (target, target_key)
         by_target.setdefault(target_key, []).append(asset)
     for target_key, lights in by_target.items():
-        clusters = _sky_clusters(lights)
+        clusters = _sky_clusters(lights) if split_pointings else None
         if clusters is None or len(clusters) == 1:
             continue
         for number, members in enumerate(clusters, start=1):
@@ -740,7 +741,7 @@ def _astrometry_gui_evidence(path: Path, quality: Mapping[str, Any]) -> dict[str
 def _validate_request(request: ProjectE2ERequest) -> tuple[Path, Path, ProjectLayout]:
     if not isinstance(request, ProjectE2ERequest):
         raise ProjectE2EError("PROJECT_REQUEST_INVALID", "request has the wrong type")
-    layout = classify_project_layout(request.inventory)
+    layout = classify_project_layout(request.inventory, split_pointings=request.e2e_request.comet is None)
     coadd = request.e2e_request.pipeline_parameters.proper_coaddition
     if layout.is_mosaic and coadd.enabled and coadd.mode == "stable":
         raise ProjectE2EError(
@@ -2523,6 +2524,8 @@ def _verify_and_publish(run: _ProjectRun, panels_by_filter: dict[str, list[tuple
         final_artifacts.append(preview_artifact)
         product_paths.append(path)
         preview_paths.append(preview)
+    if request.e2e_request.comet is not None:
+        comet.publish_derivatives(staging, records, final_artifacts, product_paths, preview_paths, _artifact)
     code = "PROJECT_COLOR_SUCCEEDED" if color_result is not None else "PROJECT_MONO_SUCCEEDED"
     receipt_core = {
         "schemaVersion": 1,
@@ -2631,6 +2634,137 @@ def _verify_and_publish(run: _ProjectRun, panels_by_filter: dict[str, list[tuple
 
 
 def run_project_e2e(
+    request: ProjectE2ERequest,
+    *,
+    solver_backends: Sequence[SolverBackend],
+    progress: ProgressCallback | None = None,
+    reproject_provider: ReprojectProvider | None = None,
+    panel_runner: PanelRunner = run_e2e_stages,
+    color_builder: ColorBuilder = build_color_product,
+) -> ProjectE2EResult:
+    """Run each opted-in comet session in a separate stellar reference frame."""
+
+    def run_single(item, callback):
+        return _run_single_project(
+            item, solver_backends=solver_backends, progress=callback,
+            reproject_provider=reproject_provider, panel_runner=panel_runner,
+            color_builder=color_builder,
+        )
+
+    if request.e2e_request.comet is not None:
+        return _run_comet_sessions(request, run_single, progress)
+    return run_single(request, progress)
+
+
+def _run_comet_sessions(request, run_single, progress):
+    """Publish only after every session passed the normal stellar checks."""
+    base = request.e2e_request
+    output, evidence, layout = _validate_request(request)
+    sources = _all_sources(base)
+    groups = comet.group_sessions(request, sources)
+    if len(groups) == 1:
+        return run_single(request, progress)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    staging = Path(
+        tempfile.mkdtemp(prefix=f".{output.name}.", suffix=PROJECT_STAGING_SUFFIX, dir=output.parent)
+    )
+    records = {"subruns": []}
+    screenings = []
+    passed, excluded, artifacts, products, previews, gates = [], [], [], [], [], []
+    try:
+        for i, (paths, opts) in enumerate(groups):
+            name = f"Session-{i + 1:02}"
+            folder = staging / name
+            inv = replace(
+                request.inventory,
+                assets=tuple(
+                    a for a in request.inventory.assets if a.role != AssetRole.LIGHT or a.path in paths
+                ),
+            )
+            sub = replace(base, light_files=tuple(sorted(paths)), comet=opts, output_directory=str(folder))
+            child = replace(request, e2e_request=sub, inventory=inv, output_directory=str(folder))
+
+            def notify(event, i=i):
+                if progress and isinstance(event, ProjectProgressEvent):
+                    progress(
+                        replace(
+                            event,
+                            overall_fraction=(i + event.overall_fraction) / len(groups),
+                            message=f"[{i + 1}/{len(groups)}] {event.message}",
+                        )
+                    )
+
+            result = run_single(child, notify)
+            passed.extend(result.passed_light_paths)
+            excluded.extend(result.excluded_light_paths)
+            if not result.success:
+                raise E2EError(result.code, result.message or f"{name} failed")
+            comet.collect_session(folder, records, gates, screenings, artifacts)
+            products.extend(str(output / Path(p).relative_to(staging)) for p in result.product_paths)
+            previews.extend(str(output / Path(p).relative_to(staging)) for p in result.preview_paths)
+        records["screening"] = _project_screening(screenings)
+        _verify_sources(sources)
+        required = (
+            "allMonoProductsSolved",
+            "managedCatalogEvidenceRequired",
+            "sourceIdentityVerifiedAtCommit",
+            "mosaicCoverageOverlapSeamPassed",
+        )
+        if any(g["status"] != "PASS" or not all(g[k] is True for k in required) for g in gates):
+            raise E2EError("COMET_SESSION_GATE", "A stellar result did not pass its publication gate")
+        core = dict(
+            schemaVersion=1,
+            pipelineVersion="comet-sessions-v1",
+            createdAt=datetime.now(timezone.utc).isoformat(),
+            success=True,
+            state="SOLVED",
+            code="COMET_SESSIONS_SUCCEEDED",
+            recipeDigest=base.recipe_digest,
+            execution=records,
+            sources=[s.serializable() for s in sources],
+            finalProducts=dict(
+                guiArtifacts=artifacts,
+                artifacts=artifacts,
+                resultGate={"status": "PASS", "scope": "STELLAR_MASTERS", **{k: True for k in required}},
+            ),
+            publication=dict(atomic=True, noReplace=True, sourceMutation=False),
+        )
+        _write_json(
+            staging / "receipt.json",
+            {"receiptId": "sha256:" + hashlib.sha256(canonical_json_document(core)).hexdigest(), **core},
+        )
+        _fsync_directory(staging)
+        _rename_directory_no_replace(staging, output)
+        return ProjectE2EResult(
+            True,
+            core["code"],
+            E2EState.SOLVED,
+            str(output),
+            None,
+            str(output / "receipt.json"),
+            tuple(products),
+            tuple(previews),
+            tuple(passed),
+            tuple(excluded),
+            mono_filters=tuple(sorted({a["filter"] for a in artifacts if a["kind"] == "SOLVED_MONO_FITS"})),
+        )
+    except Exception as exc:
+        if not staging.exists():
+            raise
+        return _failure_result(
+            staging=staging,
+            evidence=evidence,
+            code=getattr(exc, "code", "COMET_PROJECT_FAILED"),
+            message=str(exc),
+            sources=sources,
+            layout=layout,
+            records=records,
+            passed=passed,
+            excluded=excluded,
+        )
+
+
+def _run_single_project(
     request: ProjectE2ERequest,
     *,
     solver_backends: Sequence[SolverBackend],

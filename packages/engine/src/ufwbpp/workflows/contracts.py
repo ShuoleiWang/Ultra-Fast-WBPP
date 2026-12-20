@@ -12,6 +12,7 @@ from lightframeqc import DEFAULT_CONFIG, QcConfig
 from lightframeqc.blink_flags import BlinkFlagPolicy
 from lightframeqc.quality_gate import GatePolicy
 
+from ..comet.options import CometOptions
 from ..integrity import canonical_json_document
 from ..mosaic.canvas import CanvasProjection
 from ..selection import SelectionParameters
@@ -420,6 +421,7 @@ class E2ERequest:
     # resamples its Lights (once), and the panel it is.
     mosaic_canvas: CanvasProjection | None = None
     mosaic_panel: str | None = None
+    comet: CometOptions | None = None
 
 
 @dataclass(frozen=True, slots=True)

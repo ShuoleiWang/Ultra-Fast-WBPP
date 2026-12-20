@@ -1,6 +1,6 @@
 import type { Translator } from "../i18n";
 import { CheckIcon, SparkIcon, XIcon } from "../icons";
-import { explainFailure, filterName, RunElapsed, stageLabel, type Workflow } from "./common";
+import { COMET_ANCHOR_FAILURES, explainFailure, filterName, RunElapsed, stageLabel, type Workflow } from "./common";
 
 /**
  * The failure card of a run that failed closed: what failed, what to do (a
@@ -35,6 +35,20 @@ function RunFailure({ workflow, t }: { workflow: Workflow; t: Translator }) {
         </div>
       </div>
       {hint && <p className="run-failure-hint run-failure-action">{hint}</p>}
+      {code && COMET_ANCHOR_FAILURES.includes(code) && (
+        <div className="row-actions">
+          <button
+            type="button"
+            className="btn primary"
+            onClick={() => {
+              workflow.comet.openManual();
+              workflow.setStep("import");
+            }}
+          >
+            {t("cometLocateAction")}
+          </button>
+        </div>
+      )}
       <p
         className={`run-failure-detail${hint ? " secondary" : ""}`}
         title={hint ? t("runFailureEngineMessage") : undefined}

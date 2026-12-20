@@ -67,6 +67,7 @@ from .canvas import (
     _solve_placements,
     _verify_canvas_candidates,
 )
+from . import comet
 from .integration import _integrate_admitted_lights
 from .products import _drizzle_candidates, _ordinary_candidates, _promote_proper_coadds, _solve_candidates
 from .registration import _build_registration_masters, _register_lights
@@ -75,6 +76,7 @@ from .sharing import _sanitize_shareable_tree, _share_safe_receipt_core, _share_
 from .solve import (
     _inherit_same_grid_solution,
     _refine_solved_wcs,
+    _refit_resolves_same_grid_mismatch,
     _same_grid_signatures,
     _unify_same_grid_solutions,
     _validate_cross_filter_wcs,
@@ -455,6 +457,9 @@ def run_e2e_stages(
             settled = True
             return result
 
+        if request.comet is not None:
+            comet.check_retained_anchors(request, screening, identities)
+
         (
             staged_inputs,
             registration_source_aliases,
@@ -701,12 +706,16 @@ def run_e2e_stages(
             )
             if same_grid_unification["status"] == "MISMATCH":
                 all_solved = False
+        # Own solves that disagree on one grid are settled by the refit or not at all.
+        mismatched = same_grid_unification["status"] == "MISMATCH" and not inherited
         # The masters are refitted when they carry one shared solution.
         if not request.catalog_refit:
             catalog_refinement: dict[str, Any] = {"status": "DISABLED", "reason": "solver.catalogRefit is false"}
         elif request.pipeline_parameters.output_grid is not None:
             catalog_refinement = {"status": "NOT_APPLICABLE", "reason": "a mosaic panel carries its canvas WCS"}
-        elif not all_solved or (len(own_solves) > 1 and same_grid_unification["status"] != "APPLIED"):
+        elif not mismatched and (
+            not all_solved or (len(own_solves) > 1 and same_grid_unification["status"] != "APPLIED")
+        ):
             catalog_refinement = {"status": "NOT_APPLICABLE", "reason": "the filters do not carry one verified solution"}
         else:
             catalog_refinement = _refine_solved_wcs(
@@ -718,6 +727,9 @@ def run_e2e_stages(
                 max_rms_arcsec=request.max_rms_arcsec,
                 workers=request.workers,
             )
+            if mismatched and _refit_resolves_same_grid_mismatch(catalog_refinement):
+                same_grid_unification["status"] = "RESOLVED_BY_CATALOG_REFIT"
+                all_solved = True
         if inherited and catalog_refinement.get("status") == "APPLIED":
             for name in inherited:
                 solver_records[name]["status"] = "SOLVED"
@@ -797,6 +809,13 @@ def run_e2e_stages(
                 "filters": proper_filters,
             }
 
+        comet_record = None
+        if request.comet is not None:
+            comet_record = comet.integrate_moving_frame(
+                request, pipeline_result, pixel_pipeline_receipt, identities,
+                products_dir / "Comet", work / "comet", progress,
+            )
+
         _emit(progress, ProgressStage.PREVIEW, "started", "rendering solved-master previews")
         preview_paths_staged: list[Path] = []
         for product in product_paths_staged:
@@ -854,6 +873,7 @@ def run_e2e_stages(
                 "coverage": "coverage/coverage.json",
                 "ordinaryExecutions": ordinary_executions,
                 "properCoaddition": proper_coadd_record,
+                **({"comet": comet_record} if comet_record else {}),
             },
             "astrometry": {"status": "SOLVED", "requiredForSuccess": True, **astrometry_record},
             "artifacts": artifacts,

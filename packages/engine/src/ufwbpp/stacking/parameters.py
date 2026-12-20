@@ -381,6 +381,8 @@ class PipelineParameters:
     # result (``PipelineResult.drizzle_groups``).  Requires materialized
     # calibrated Lights.
     capture_drizzle_inputs: bool = False
+    # Reuse calibrated data and normalization, without allocating stellar masks.
+    capture_comet_inputs: bool = False
     # Cosmetic correction of hot pixels: pixels of the subtracted master dark
     # that lie more than this many robust sigmas above its median are
     # replaced in every calibrated Light by the median of their eight
@@ -455,6 +457,11 @@ class PipelineParameters:
             raise ValueError("cosmetic_hot_pixel_sigma must be None or a finite value >= 1")
         if not isinstance(self.materialize_calibrated_lights, bool):
             raise ValueError("materialize_calibrated_lights must be a boolean")
+        if self.capture_comet_inputs and (
+            self.capture_drizzle_inputs or not self.materialize_calibrated_lights
+            or self.output_grid is not None or self.channel_grids
+        ):
+            raise ValueError("comet capture needs materialized single-field Lights without drizzle")
         if not isinstance(self.capture_drizzle_inputs, bool):
             raise ValueError("capture_drizzle_inputs must be a boolean")
         if self.capture_drizzle_inputs and not self.materialize_calibrated_lights:
@@ -525,6 +532,7 @@ class PipelineParameters:
             ],
             "materializeCalibratedLights": self.materialize_calibrated_lights,
             "captureDrizzleInputs": self.capture_drizzle_inputs,
+            **({"captureCometInputs": True} if self.capture_comet_inputs else {}),
             # Serialized only when asked for, so every digest built over these
             # parameters is unchanged for a run that does not use it.
             **(

@@ -7,6 +7,7 @@ import re
 from typing import Any, Mapping
 
 from .calibration.policy import STRICT, WORKFLOWS
+from .comet.options import CometOptions
 from .selection.parameters import SelectionParameters
 from .stacking.integration import COMBINATIONS, DEFAULT_COMBINATION
 from .stacking.proper_coaddition import COADD_MODES, DEFAULT_COADD_MODE
@@ -593,6 +594,7 @@ class Recipe:
     review_approvals: tuple[ReviewApprovalRecipe, ...] = ()
     raw_frame_metadata_overrides: tuple[RawFrameMetadataOverrideRecipe, ...] = ()
     schema_version: int = 1
+    comet: CometOptions | None = None
 
     @classmethod
     def from_dict(cls, raw: Any) -> Recipe:
@@ -605,6 +607,7 @@ class Recipe:
                 "solver",
                 "drizzle",
                 "properCoaddition",
+                "comet",
                 "integration",
                 "superLuminance",
                 "color",
@@ -653,6 +656,13 @@ class Recipe:
                 "the drizzled master lives on a finer grid, so the proper coadd "
                 "would have no same-grid solved master to inherit a verified WCS from"
             )
+        try:
+            comet = CometOptions.parse(value["comet"]) if "comet" in value else None
+        except ValueError as exc:
+            raise RecipeError(str(exc)) from exc
+        drizzle = DrizzleRecipe.from_dict(value.get("drizzle"))
+        if comet and (proper_coaddition.enabled or drizzle.enabled):
+            raise RecipeError("comet cannot be combined with drizzle or properCoaddition")
         super_luminance = SuperLuminanceRecipe.from_dict(value.get("superLuminance"))
         color = ColorRecipe.from_dict(value.get("color"))
         if color.luminance == "superL" and not super_luminance.enabled:
@@ -660,8 +670,9 @@ class Recipe:
         return cls(
             calibration=CalibrationRecipe.from_dict(value.get("calibration")),
             solver=SolverRecipe.from_dict(value.get("solver")),
-            drizzle=DrizzleRecipe.from_dict(value.get("drizzle")),
+            drizzle=drizzle,
             proper_coaddition=proper_coaddition,
+            comet=comet,
             integration=IntegrationRecipe.from_dict(value.get("integration")),
             super_luminance=super_luminance,
             color=color,
@@ -680,6 +691,7 @@ class Recipe:
         return {
             "schemaVersion": self.schema_version,
             "calibration": self.calibration.serializable(),
+            **({"comet": self.comet.serializable()} if self.comet else {}),
             "solver": self.solver.serializable(),
             "drizzle": self.drizzle.serializable(),
             "localNormalization": self.local_normalization.serializable(),

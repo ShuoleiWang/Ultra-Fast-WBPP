@@ -750,5 +750,38 @@ pub(crate) fn command_output(mut command: Command, operation: &str) -> Result<Ve
     Ok(output.stdout)
 }
 
+pub(crate) fn comet_plan<R: Runtime>(
+    app: &AppHandle<R>,
+    paths: Vec<String>,
+    indices: Option<Vec<[usize; 2]>>,
+    gap_minutes: u16,
+) -> Result<serde_json::Value, String> {
+    let mut cmd = discover_engine(app)?.command("comet-plan");
+    let lights = canonical_light_paths(&paths, "comet registration")?;
+    let private = crate::project::create_private_request(&serde_json::json!({
+        "inputs":lights.iter().map(|p|platform::plain_path(p).to_string_lossy().into_owned()).collect::<Vec<_>>(),
+        "indices":indices,
+    }))?;
+    cmd.arg("--request-json")
+        .arg(&private)
+        .arg("--images")
+        .arg("--gap-minutes")
+        .arg(gap_minutes.to_string());
+    let output = command_output(cmd, "comet registration");
+    let _ = fs::remove_file(private);
+    let bytes = output?;
+    if bytes.len() > 32 * 1024 * 1024 {
+        return Err("comet preview exceeds 32 MiB".to_owned());
+    }
+    let result: serde_json::Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+    if result["kind"] != "comet-plan-v1"
+        || result["schemaVersion"] != 1
+        || result["sessions"].as_array().is_none_or(|s| s.is_empty())
+    {
+        return Err("unexpected comet preview schema".to_owned());
+    }
+    Ok(result)
+}
+
 #[cfg(test)]
 mod tests;

@@ -350,6 +350,30 @@ pub(super) fn project_request_json(
             }
         }
     }
+    if let Some(comet) = &request.recipe.comet {
+        let mut hashes = HashSet::new();
+        if !comet.enabled
+            || !request.recipe.automatic_screening
+            || request.recipe.drizzle_enabled
+            || request.recipe.proper_coaddition.is_some()
+            || !(1..=8).contains(&comet.slices)
+            || comet
+                .gap_minutes
+                .is_some_and(|gap| !(1..=720).contains(&gap))
+            || !comet.anchors.len().is_multiple_of(2)
+            || comet.anchors.iter().any(|a| {
+                !checked_source_sha256(&a.source_sha256)
+                    || !hashes.insert(&a.source_sha256)
+                    || !a.x.is_finite()
+                    || !a.y.is_finite()
+                    || a.x < 0.0
+                    || a.y < 0.0
+            })
+        {
+            return Err("invalid comet anchors or unsupported integration options".to_owned());
+        }
+        payload["recipe"]["comet"] = serde_json::to_value(comet).map_err(|err| err.to_string())?;
+    }
     if !request.recipe.super_luminance {
         payload["recipe"]["superLuminance"] = serde_json::json!({"enabled": false});
     }
@@ -393,7 +417,7 @@ pub(super) fn validate_screening(
     validate_blink_review(request, sessions_root)
 }
 
-pub(super) fn create_private_request(value: &serde_json::Value) -> Result<PathBuf, String> {
+pub(crate) fn create_private_request(value: &serde_json::Value) -> Result<PathBuf, String> {
     let path = std::env::temp_dir().join(format!(
         "{}.json",
         new_public_identifier("ultra-fast-wbpp-project-request")?

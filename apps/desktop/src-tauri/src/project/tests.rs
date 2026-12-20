@@ -579,6 +579,41 @@ fn final_gate_accepts_known_hash_forms_and_rejects_malformed_or_changed_content(
         std::fs::write(&receipt_path, serde_json::to_vec(receipt).unwrap()).unwrap();
         validate_completion(&root, &result).map(|completion| completion.artifacts)
     };
+    let mut moving = receipt.clone();
+    let comet = serde_json::json!({
+        "kind":"COMET_ALIGNED_FITS", "variant":"comet", "coordinateFrame":"COMET",
+        "wcsValidated":false, "path":"product.fits", "sha256":digest,
+        "sizeBytes":artifact_path.metadata().unwrap().len()
+    });
+    moving["finalProducts"]["guiArtifacts"]
+        .as_array_mut()
+        .unwrap()
+        .push(comet.clone());
+    assert!(validate(&moving).is_ok());
+    for kind in [
+        "COMET_PICTURE_PNG",
+        "COMET_PICTURE_16BIT",
+        "COMET_ONLY_FITS",
+        "COMET_STARS_FITS",
+    ] {
+        let mut layer = comet.clone();
+        layer["kind"] = kind.into();
+        layer.as_object_mut().unwrap().remove("coordinateFrame");
+        let mut with_layer = moving.clone();
+        with_layer["finalProducts"]["guiArtifacts"]
+            .as_array_mut()
+            .unwrap()
+            .push(layer.clone());
+        let artifacts = validate(&with_layer).unwrap();
+        assert_eq!(artifacts[2].kind, kind);
+        layer["variant"] = "stable".into();
+        with_layer["finalProducts"]["guiArtifacts"][2] = layer;
+        assert!(validate(&with_layer).is_err());
+    }
+    moving["finalProducts"]["guiArtifacts"][1]["wcsValidated"] = true.into();
+    assert!(validate(&moving).is_err());
+    moving["finalProducts"]["guiArtifacts"] = serde_json::json!([comet]);
+    assert!(validate(&moving).is_err());
     for value in [digest.clone(), format!("sha256:{digest}")] {
         receipt["finalProducts"]["guiArtifacts"][0]["sha256"] = value.into();
         let artifacts = validate(&receipt).unwrap();
@@ -931,6 +966,7 @@ sys.exit(1)
                 solver_required: true,
                 calibration_workflow: default_calibration_workflow(),
                 proper_coaddition: None,
+                comet: None,
                 super_luminance: true,
             },
             master_metadata_overrides: vec![],
@@ -1032,6 +1068,7 @@ fn standard_master_workflow_reaches_worker_without_fabricated_metadata() {
             solver_required: true,
             calibration_workflow: "mono-standard-v1".into(),
             proper_coaddition: None,
+            comet: None,
             super_luminance: true,
         },
         master_metadata_overrides: vec![],
@@ -1317,6 +1354,7 @@ print(json.dumps({"success":True,"code":"PROJECT_MONO_SUCCEEDED","state":"SOLVED
                 solver_required: true,
                 calibration_workflow: default_calibration_workflow(),
                 proper_coaddition: None,
+                comet: None,
                 super_luminance: true,
             },
             master_metadata_overrides: vec![],
@@ -1807,4 +1845,53 @@ fn a_run_request_names_its_paths_in_the_plain_spelling() {
         root.canonicalize().unwrap()
     );
     std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+#[ignore = "requires UFWBPP_TEST_PROJECT_RECEIPT pointing to retained local comet output"]
+fn retained_comet_project_verifies_stellar_and_moving_products() {
+    let receipt = PathBuf::from(std::env::var("UFWBPP_TEST_PROJECT_RECEIPT").unwrap());
+    let root = receipt.parent().unwrap();
+    let result = serde_json::json!({"success":true, "state":"SOLVED","outputDirectory":root,"receiptPath":receipt});
+    let items = validate_completion(root, &result).unwrap().artifacts;
+    assert!(items.iter().any(|a| a.kind == "SOLVED_MONO_FITS"));
+    assert!(items.iter().any(|a| a.kind == "COMET_ALIGNED_FITS"));
+    assert!(items
+        .iter()
+        .any(|a| a.kind == "COMET_EVIDENCE" && a.name.ends_with("track.json")));
+    assert!(items.iter().all(|a| checked_sha256(&a.receipt.sha256)));
+}
+
+#[cfg(unix)]
+#[test]
+fn comet_request_keeps_anchor_identity_and_excludes_manual_review() {
+    let root = std::env::temp_dir().join(new_public_identifier("comet-request-test").unwrap());
+    std::fs::create_dir_all(&root).unwrap();
+    let light = root.join("one.fits");
+    std::fs::write(&light, b"test light").unwrap();
+    let mut request = stand_in_request(&light, &root);
+    let comet = serde_json::json!({
+        "enabled":true, "gapMinutes":90, "slices":2,
+        "anchors":[
+            {"sourceSha256":format!("sha256:{}", "1".repeat(64)),"x":20.5,"y":15.5},
+            {"sourceSha256":format!("sha256:{}", "2".repeat(64)),"x":22.5,"y":18.0}
+        ]
+    });
+    request.recipe.comet = Some(serde_json::from_value(comet.clone()).unwrap());
+    let payload = project_request_json(&request, &root.join("output")).unwrap();
+    assert_eq!(payload["recipe"]["comet"], comet);
+    assert_eq!(payload["recipe"]["selection"]["policy"], "unattended-v2");
+    // The default: the engine finds the comet, no anchors and no gap are sent.
+    let automatic = serde_json::json!({"enabled":true, "slices":1});
+    request.recipe.comet = Some(serde_json::from_value(automatic.clone()).unwrap());
+    let payload = project_request_json(&request, &root.join("output")).unwrap();
+    assert_eq!(payload["recipe"]["comet"], automatic);
+    let mut odd = comet.clone();
+    odd["anchors"].as_array_mut().unwrap().pop();
+    request.recipe.comet = Some(serde_json::from_value(odd).unwrap());
+    assert!(project_request_json(&request, &root.join("output")).is_err());
+    request.recipe.comet = Some(serde_json::from_value(comet.clone()).unwrap());
+    request.recipe.automatic_screening = false;
+    assert!(project_request_json(&request, &root.join("output")).is_err());
+    let _ = std::fs::remove_dir_all(&root);
 }

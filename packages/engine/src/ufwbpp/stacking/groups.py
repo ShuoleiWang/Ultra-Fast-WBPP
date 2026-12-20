@@ -447,7 +447,8 @@ def _integrate_group(
         if parameters.capture_drizzle_inputs or reuse_rejection
         else None
     )
-    if parameters.capture_drizzle_inputs and any(
+    capture_inputs = parameters.capture_drizzle_inputs or parameters.capture_comet_inputs
+    if capture_inputs and any(
         path not in lights.calibrated for path in paths
     ):
         raise CalibrationError(
@@ -483,7 +484,8 @@ def _integrate_group(
         tile_observer=_compose_tile_observers(tile_observer, mask_recorder),
     )
     drizzle = None
-    if parameters.capture_drizzle_inputs and mask_recorder is not None:
+    if capture_inputs:
+        masks = mask_recorder.bits if parameters.capture_drizzle_inputs else (None,) * len(paths)
         drizzle = DrizzleGroupInputs(
             filter_name=group_name,
             cfa_pattern=cfa_pattern,
@@ -509,7 +511,7 @@ def _integrate_group(
                     accepted_mask_bits=bits,
                 )
                 for path, expression, weight, bits in zip(
-                    paths, expressions, integration.weights, mask_recorder.bits, strict=True,
+                    paths, expressions, integration.weights, masks, strict=True,
                 )
             ),
             reference_shape=integration_shape,

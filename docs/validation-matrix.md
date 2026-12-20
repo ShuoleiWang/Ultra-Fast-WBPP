@@ -4,6 +4,23 @@ Support, compatibility, implementation, and optimization are separate claims. Th
 
 Before tagging a candidate, regenerate the source-test summary and platform evidence from that exact commit. Report optional hardware skips explicitly, retain private data outside Git, and publish only sanitized summaries. Until those checks are complete, the correct status is alpha; in particular, gradient-free output and general PixInsight/WBPP equivalence are not established.
 
+## Comet mode and sparse-index solves (2026-12-20)
+
+Single runs on one Mac (M3 Pro, macOS 27), shared with other work: two sessions of C/2025 R3 (26 and 32 mono Lights of 30 s through R, G and B, 26 MP, altitude 11–19° in dawn twilight, stellar FWHM about 5″ and 6″; master bias, dark and flats supplied), recipe `{"comet": {"enabled": true}}` with `unattended-v2`, no marks.
+
+| Check | Evidence | Status |
+|---|---|---|
+| End to end without marks | Both sessions `PROJECT_COLOR_SUCCEEDED` in 259 s and 267 s (ordinary runs 99 s and 119 s): `anchorSource: automatic`, separation PASS on all four gates, `Picture.png` published. | Verified locally |
+| Both sessions as one project | The two nights' Lights in one run: `COMET_SESSIONS_SUCCEEDED` with `Session-01` and `Session-02`, 547 s beside a running test suite; the six stellar masters and both pictures byte-identical with the single-session runs. | Verified locally |
+| Track | 6.255 and 7.190 px/min against 6.250 and 7.157 from an independent reduction of all frames; leave-one-out RMS 0.46 and 0.91 px on the 23 frames each session kept; automatic seeds within 2.8 px of the independent positions before the centroid. | Verified locally |
+| Separation gates | Convergence 0.013–0.020σ; layer sum 0.990–1.000 of the plain stack; comet aperture flux 0.997–1.003; star-layer flux 1.001–1.006. Against the independent reduction's comet layer of the first session: 1.004, 1.000 and 1.000 at 10, 30 and 100 px. | Verified locally |
+| Picture checks | Sky median 0.100 per channel; head monotonic from 0.948, no flat run; tail over sky 0.136 and 0.138 at 800 px; sky blocks within 0.003 and 0.005 (aim 0.008); channel over luminance sky noise 1.00; bright-star colour constant within 0.4 %; faint-star surroundings 1.16 and 1.13 times the sky noise; ring means round the brightest stars no lower than −0.008 (sky noise 0.016). A satellite trail of the second session (+1.7 ADU in the comet layer G when unmasked) is within the noise. | Verified locally |
+| Stellar masters untouched | R, G and B of both sessions byte-identical with comet mode on and off. | Verified locally |
+| Desktop final gate | The Rust completion check on the real receipts of one session and of two sessions in one project: solved masters, comet-aligned stacks, layers, picture and evidence, every content hash verified. Frontend 149 and Rust 78 tests. | Verified locally |
+| Sparse-index solves | The second session with comet mode off: `SAME_GRID_WCS_MISMATCH` before (R 9.69 px from B at one corner, 20–31 matched stars per solve), `SOLVED` in 119 s after; refit order 3 on 138 stars at 0.34″, masters verified at 0.68″, 0.72″ and 0.73″. R translated by 2, 3 and 5 px is refused. | Verified locally |
+| Synthetic | Moving-source sessions in three filters: automatic search, a static field (`COMET_NOT_FOUND`), a frame with a source beside the nucleus leaving the fit, the separation's comet flux and clean star tracks, a trail in neither layer, a forced gate failure publishing no layers, the picture's curve, star colours and sky. 1524 engine tests pass. | Passing |
+| Not validated | One comet and one camera. No CFA. Frames the screening leaves out for their stars are not recovered for the comet. Sessions that do not fit in memory. The reference project was not rerun for the solve change. Windows not run. The desktop was not exercised by hand. | Open |
+
 ## Other people's data, exFAT output folders, calibration stacks and solver staging (2026-11-10)
 
 Single runs on one Mac (M3 Pro, macOS 27), shared with other work: SDSS J1004+4112 L/R/G/B (84 Lights: L 50, R 12, G 12, B 10; master bias and dark supplied, 80 raw sky flats), `UFWBPP_QC_CACHE_DIR=off`, the previous main 3ba01ef against this change set.
